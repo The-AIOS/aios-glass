@@ -126,7 +126,7 @@ test('wiring: the bus resolves before it launches, refuses by dead letter, and t
   assert.equal((ext.match(/const wm = workerModel\(\);\s*\n\s*if \(!wm\) return;/g) || []).length, 2, 'the spawn and the resume fallback both resolve first');
   assert.doesNotMatch(code(ext), /launchSpawn\([^)]*\btier\b/, 'a tier never reaches the runner');
   const runner = read('src', 'rituals', 'runner.ts');
-  assert.match(runner, /const mf = spawnModelFlag\(\{ model: opts\?\.model, launcherDefault: opts\?\.launcherDefault \? true : undefined \},\s*\n\s*asked \? '' : inheritModelFlag\(process\.platform, os\.homedir\(\), process\.env, readRc, vscode\.env\.shell\), typedShell\(\)\);/);
+  assert.match(runner, /const mf = spawnModelFlag\(\{ model: opts\?\.model, launcherDefault: opts\?\.launcherDefault \? true : undefined \},\s*\n\s*asked \? '' : inheritModelFlag\(process\.platform, os\.homedir\(\), process\.env, readRc, glassShell\(\)\.shellPath\), typedShell\(\)\);/);
   assert.match(runner, /let flag = mf\.flag;\s*\n\s*if \(mf\.fellBack\) log\(/, 'a fallback to the pin is said in the log');
   assert.doesNotMatch(code(runner), /--inherit-model|-InheritModel|--model /, 'the model flags are spelled in workerModel and wrapperCaps only');
   assert.equal((ext.match(/\{ model: wm\.model, launcherDefault: wm\.launcherDefault, bus: true, \.\.\.c4Launch \}/g) || []).length, 2, 'both bus launches hand over which of the three cases it is');

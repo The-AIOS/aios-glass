@@ -26,7 +26,8 @@ import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
 import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
-import { quoteFor, spawnOption, splitsAsNativeArg, typedShellFor, type TypedShell } from '../core/spawnShell';
+import { quoteFor, spawnOption, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
+import { glassTerminalShell, type GlassTerminalShell } from '../core/terminalShell';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
 import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable } from '../agents/ppidTable';
 
@@ -63,8 +64,13 @@ function frameworkRoot(): string | undefined {
 export interface TermStyle { name?: string; icon?: string; color?: string; }
 
 function newTerminal(style?: TermStyle): vscode.Terminal {
+  /* The shell is Glass's decision, not the default profile's alone (core/terminalShell, aios-glass#62):
+     a default whose dialect Glass knows is kept; any other (Command Prompt, fish…) is replaced by a
+     pinned shell, so the line typed below is read by the shell it was spelled for. */
+  const sh = glassShell();
   return vscode.window.createTerminal({
     name: style?.name || TERM_NAME,
+    shellPath: sh.pinned,
     cwd: frameworkRoot(),
     iconPath: style?.icon ? new vscode.ThemeIcon(style.icon) : undefined,
     color: style?.color ? new vscode.ThemeColor(style.color) : undefined,
@@ -94,11 +100,15 @@ function claudeBin(): string {
 }
 
 /* Every line Glass types goes into a terminal that runs zsh/bash, or PowerShell on Windows, and the
-   two quote differently (core/spawnShell). A new terminal opens the editor's default profile, so on
-   Windows that profile's shell decides: Git Bash reads POSIX quoting (aios-glass#62). Read per line,
-   so a profile changed in Settings applies to the next terminal. */
+   two quote differently (core/spawnShell). The dialect is the one of the shell newTerminal opens
+   (core/terminalShell): Git Bash reads POSIX quoting, and a default Glass cannot speak is replaced by
+   one it can (aios-glass#62). Read per line, so a profile changed in Settings applies to the next
+   terminal. */
+function glassShell(): GlassTerminalShell {
+  return glassTerminalShell(process.platform, vscode.env.shell, process.env, fs.existsSync);
+}
 function typedShell(): TypedShell {
-  return typedShellFor(process.platform, vscode.env.shell);
+  return glassShell().dialect;
 }
 
 function shellQuote(s: string): string {
@@ -156,15 +166,29 @@ const untypable = (text: string, what: string): boolean =>
 /** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
 const WORKER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;   // never a leading '-': the wrapper refuses it, and a shell reads it as an option
 
+/** A terminal Glass opened itself (newTerminal marks it), so its shell is the one glassShell chose. */
+function isGlassTerminal(term: vscode.Terminal): boolean {
+  const o = term.creationOptions as vscode.TerminalOptions;
+  return o?.env?.AIOS_GLASS_TERM === '1';
+}
+
 async function runInSession(slash: string, style?: TermStyle): Promise<void> {
   if (untypable(slash, 'the command')) return;
-  const target = await pickTarget(style);
+  let target = await pickTarget(style);
   if (!target) return;
   target.terminal.show();
   const hasClaude = target.isNew ? false : await terminalHasClaude(target.terminal);
   if (hasClaude) {
     target.terminal.sendText(slash);
     return;
+  }
+  /* A shell line goes only into a shell whose dialect is known (aios-glass#62). On Windows a terminal
+     Glass did not open can be Command Prompt, which reads none of the quoting below, so the line opens
+     a Glass terminal of its own instead. */
+  if (!target.isNew && process.platform === 'win32' && !isGlassTerminal(target.terminal)) {
+    log(`run '${slash}': the chosen terminal was not opened by Glass, so its shell is unknown; opening a Glass terminal for it`);
+    target = { terminal: newTerminal(style), isNew: true };
+    target.terminal.show();
   }
   // New Claude session. Name it (--name) when the style carries a clean session
   // token, so the session shows correctly in Glass's running list — session name
@@ -453,7 +477,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
   const readRc = (f: string) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } };
   const asked = !!opts?.model || !!opts?.launcherDefault;
   const mf = spawnModelFlag({ model: opts?.model, launcherDefault: opts?.launcherDefault ? true : undefined },
-    asked ? '' : inheritModelFlag(process.platform, os.homedir(), process.env, readRc, vscode.env.shell), typedShell());
+    asked ? '' : inheritModelFlag(process.platform, os.homedir(), process.env, readRc, glassShell().shellPath), typedShell());
   let flag = mf.flag;
   if (mf.fellBack) log(`spawn '${name}': no model was asked for, and the spawn wrapper in your shell's startup file cannot start without one (it is not installed there, or it is older than that flag: run /aios:update, then open a new terminal); it starts on the wrapper's pinned model instead of your own default`);
   /* Contract 4 through the wrapper's own flags (canonical v0.8.9): it writes the advisor settings
@@ -484,7 +508,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
          wrapper and answers '' when it cannot take the flag: then the command is today's. */
       const taskFile = writeHandoffFile(`aios-spawn-task-${name}.md`, taskText);
       inlineTask = `Read ${taskFile} and follow the instructions inside.`;
-      const grant = addDirFlag(path.dirname(taskFile), process.platform, os.homedir(), process.env, readRc, vscode.env.shell);
+      const grant = addDirFlag(path.dirname(taskFile), process.platform, os.homedir(), process.env, readRc, glassShell().shellPath);
       if (grant) flag += grant;
       else log(`spawn '${name}': the installed spawn wrapper takes no folder grant (canonical < v0.8.13); under blockReadsOutsideWorkingDirectories the worker cannot read ${taskFile}`);
     } catch (e) {
