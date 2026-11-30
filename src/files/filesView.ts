@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { hasControlChar } from '../core/busPayload';
+import { glassTerminalShell, pathInsertion } from '../core/terminalShell';
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
@@ -473,8 +474,18 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
         if (typeof msg.path !== 'string' || !this.isAllowed(msg.path)) return;
         if (hasControlChar(msg.path)) { vscode.window.setStatusBarMessage('$(warning) This file name holds a control character, so it is not typed into the terminal', 4000); return; }   // quoting does not stop one
         const t = vscode.window.activeTerminal;
-        if (t) { t.show(true); t.sendText(quotePath(msg.path) + ' ', false); }
-        else vscode.window.setStatusBarMessage('$(info) No active terminal — open one first', 2500);
+        if (!t) { vscode.window.setStatusBarMessage('$(info) No active terminal — open one first', 2500); return; }
+        /* Quoted for the shell that reads it; on Windows only into a terminal Glass opened, whose shell
+           Glass chose (core/terminalShell, aios-glass#62). Any other may be Command Prompt, where `&` in
+           a file name would run on Enter, so the path is copied instead. */
+        const glassTerm = (t.creationOptions as vscode.TerminalOptions)?.env?.AIOS_GLASS_TERM === '1';
+        const ins = pathInsertion(process.platform, glassTerm, glassTerminalShell(process.platform, vscode.env.shell, process.env, fs.existsSync).dialect, msg.path);
+        if ('copyInstead' in ins) {
+          await vscode.env.clipboard.writeText(msg.path);
+          vscode.window.setStatusBarMessage('$(info) Path copied: Glass types only into terminals it opened on Windows. Paste it into this one', 4000);
+          return;
+        }
+        t.show(true); t.sendText(ins.text, false);
         return;
       }
       case 'terminalHere': {
@@ -537,11 +548,6 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
       return `<!DOCTYPE html><html><body><p>AIOS Files: failed to load the UI — ${String(e)}</p></body></html>`;
     }
   }
-}
-
-/** Shell-quote a path only if it needs it (spaces / specials). */
-function quotePath(p: string): string {
-  return /[^A-Za-z0-9._/\-]/.test(p) ? "'" + p.replace(/'/g, "'\\''") + "'" : p;
 }
 
 function dirExists(p: string): boolean {

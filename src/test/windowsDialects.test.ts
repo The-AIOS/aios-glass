@@ -14,7 +14,7 @@ import { quoteFor, splitsAsNativeArg, typedShellFor } from '../core/spawnShell';
 import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
 import { askCmd } from '../bus/launchCmd';
 import { claudeDirForDocs } from '../agents/claudeDir';
-import { glassTerminalShell, shellProgram } from '../core/terminalShell';
+import { glassTerminalShell, pathInsertion, shellProgram } from '../core/terminalShell';
 
 const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
 
@@ -90,6 +90,21 @@ test('a Command Prompt default opens Windows PowerShell, and the line is spelled
   /* A Windows terminal Glass did not open is never typed a shell line: a Glass terminal opens instead. */
   assert.match(runner, /if \(!target\.isNew && process\.platform === 'win32' && !isGlassTerminal\(target\.terminal\)\) \{[\s\S]*?target = \{ terminal: newTerminal\(style\), isNew: true \};/);
   assert.match(runner, /return o\?\.env\?\.AIOS_GLASS_TERM === '1';/);
+});
+
+test('insert path: on Windows only into a terminal Glass opened, quoted for its shell; elsewhere POSIX as before (the review\'s low)', () => {
+  const amp = 'C:\\docs\\a & calc.md';
+  assert.deepEqual(pathInsertion('win32', false, 'powershell', amp), { copyInstead: true }, 'a terminal Glass did not open may be cmd: copied, never typed');
+  assert.deepEqual(pathInsertion('win32', true, 'powershell', amp), { text: "'C:\\docs\\a & calc.md' " });
+  assert.deepEqual(pathInsertion('win32', true, 'powershell', 'C:\\d\\don\'t.md'), { text: "'C:\\d\\don''t.md' " });
+  assert.deepEqual(pathInsertion('win32', true, 'posix', 'C:/d/don\'t.md'), { text: "'C:/d/don'\\''t.md' " }, 'a Git Bash Glass terminal');
+  assert.deepEqual(pathInsertion('darwin', false, 'posix', '/Users/op/notes/a.md'), { text: '/Users/op/notes/a.md ' }, 'a plain path bare, as before');
+  assert.deepEqual(pathInsertion('darwin', false, 'posix', '/Users/op/a b.md'), { text: "'/Users/op/a b.md' " });
+  const view = fs.readFileSync('src/files/filesView.ts', 'utf8');
+  assert.match(view, /const ins = pathInsertion\(process\.platform, glassTerm, glassTerminalShell\(process\.platform, vscode\.env\.shell, process\.env, fs\.existsSync\)\.dialect, msg\.path\);/);
+  assert.match(view, /if \('copyInstead' in ins\) \{\n\s*await vscode\.env\.clipboard\.writeText\(msg\.path\);/);
+  assert.equal((view.match(/\.sendText\(/g) || []).length, 1, 'the one typed path goes through pathInsertion');
+  assert.match(view, /t\.show\(true\); t\.sendText\(ins\.text, false\);/);
 });
 
 /* ── LIVE: the lines bound by real shells ─────────────────────────────────────────────────────── */
