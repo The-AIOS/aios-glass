@@ -18,6 +18,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A task that mentions closing the day no longer silences the evening reminder.** The day counts as closed only when today's note carries the `## Close of Day` heading that `/aios:close-day` writes, the same line `/aios:today` checks. Before, the words anywhere in the note were enough, so `- [ ] Prep close of day review` turned the reminder off. Same rule as the App.
 ### Changed
 - **"Open today's note" no longer creates the note.** When today had no note, the `⌘⌥G Y` chord wrote a file with one heading line. That file was enough for the "Plan your day" nudge to stop showing, and in the evening Glass asked you to close a day that was never planned. Glass now opens the note when it exists and otherwise offers **Plan your day**, which runs `/aios:today` in your primary session: the same choice the AIOS App makes. A day in the calendar is still clickable only when it has a note, so opening a day never creates one. Part of The-AIOS/aios-app#226.
+- **A `kill` to the name a session had before it was renamed reaches it.** Claude Code keeps a renamed session's earlier names in its registry; Glass did not read them, so a bus `kill` to the old name found no session. It now does, as the AIOS App does: the current name always wins, the old one is used only when exactly one live session ever carried it, and the log names both. Part of The-AIOS/aios-app#226.
 
 ## [0.5.17] — 2026-11-22
 
