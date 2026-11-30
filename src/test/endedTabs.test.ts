@@ -2,7 +2,7 @@
    which session each terminal last held — never by a name (The-AIOS/aios-glass#40). */
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { killPlan, killReport, noteTab, pruneLedger, tabsLeftBy, childrenOf, runningIn, renamedTabs, retitleTab, type TabLedger } from '../rituals/endedTabs';
+import { killPlan, killReport, killLeftOpen, noteTab, pruneLedger, tabsLeftBy, childrenOf, runningIn, renamedTabs, retitleTab, type TabLedger } from '../rituals/endedTabs';
 import { parsePpidTable } from '../rituals/terminalMatch';
 import { readTtyTable } from '../agents/ppidTable';
 
@@ -128,4 +128,18 @@ test('readTtyTable reads this machine\'s table (POSIX), and is empty on Windows'
   const t = await readTtyTable();
   const own = execFileSync('ps', ['-o', 'tty=', '-p', String(process.pid)], { encoding: 'utf8' }).trim();
   assert.equal(t.get(process.pid), own, 'this process, with its terminal');
+});
+
+test('a bus kill that left a terminal open is a dead letter on disk, naming why', async () => {
+  /* The kill handler in extension.ts: a terminal left open (busy shell, unread table, renamed tab)
+     is a kill that did not happen, so the request becomes `.undelivered` with the report. */
+  const ext = (await import('node:fs')).readFileSync('src/extension.ts', 'utf8');
+  const i = ext.indexOf("if (action === 'kill') {");
+  assert.ok(i > 0);
+  const kill = ext.slice(i, ext.indexOf("} else if (action === 'send')", i));
+  assert.match(kill, /const outcome = await disposeAgentTerminal\(name\);/);
+  assert.match(kill, /const report = killReport\(name, outcome\);/);
+  assert.match(kill, /if \(killLeftOpen\(outcome\)\) releaseRequest\(held, true, report\); else releaseRequest\(held, false\);/);
+  const left = { did: 'closed-left' as const, closed: 0, busy: [{ shellPid: 9, running: [10] }], renamed: [] };
+  assert.equal(killLeftOpen(left), true, 'a busy shell left open counts as not done');
 });

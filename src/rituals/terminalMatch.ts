@@ -69,8 +69,12 @@ export function matchTerminal(
   name: string,
   pid: number | undefined,
   ppidOf: ReadonlyMap<number, number>,
+  /** Only to REVEAL a terminal: with no process table, accept an exact name. A terminal found that
+   *  way may be another one at a bare prompt (an ended session's tab), so nothing is ever typed into
+   *  it or closed: send, interrupt and kill pass false and get -1. */
+  nameFallback = false,
 ): number {
-  if (ppidOf.size === 0) return terminals.findIndex((t) => t.name === name);
+  if (ppidOf.size === 0) return nameFallback ? terminals.findIndex((t) => t.name === name) : -1;
   if (!pid) return -1;
   const ancestors = ancestorsOf(pid, ppidOf);
   return terminals.findIndex((t) => !!t.shellPid && ancestors.has(t.shellPid));

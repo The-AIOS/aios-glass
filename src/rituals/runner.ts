@@ -297,7 +297,7 @@ async function nameHeld(cmdline: string): Promise<boolean> {
   if (!name) return false;
   const holder = heldElsewhere(name, await listRunningAgents(), new Set());
   if (!holder) return false;
-  const term = await findAgentTerminal(holder.name, holder.pid);
+  const term = await findAgentTerminal(holder.name, holder.pid, 'reveal');
   if (term) term.show(false);
   else void vscode.window.showInformationMessage(`AIOS Glass: "${holder.name}" (pid ${holder.pid}) ${t('is already running outside this window, so a second one was not started.')}`);
   return true;
@@ -660,7 +660,14 @@ export async function launchKill(name: string): Promise<void> {
  * matchTerminal for the rule and its one exception). Undefined means "not in this window":
  * every caller already handles that, by saying so or by handing the request to a sibling.
  */
-export async function findAgentTerminal(name: string, pid?: number): Promise<vscode.Terminal | undefined> {
+/**
+ * `purpose`: 'act' (the default) when the caller types into the terminal or closes it, 'reveal' when
+ * it only shows it. To act, the process table is read fresh and only the process tree decides: the
+ * shared table is up to 15 s old on Windows, and a pid Windows reused since is still listed under its
+ * old parent, so a cached read could bind a session to the operator's own shell. To reveal, the
+ * cached table and, when no table can be read, an exact name are enough.
+ */
+export async function findAgentTerminal(name: string, pid?: number, purpose: 'act' | 'reveal' = 'act'): Promise<vscode.Terminal | undefined> {
   // When the caller didn't supply a pid, resolve it from the session registry
   // (~/.claude/sessions/<pid>.json — authoritative even for resumed / bare
   // `claude --resume` / externally-started sessions), so a terminal Glass didn't
@@ -669,10 +676,10 @@ export async function findAgentTerminal(name: string, pid?: number): Promise<vsc
     try { pid = (await listRunningAgents()).find((a) => a.name === name)?.pid; }
     catch { /* registry unreadable → no pid, so no ancestry match */ }
   }
-  const ppidOf = await ppidTable(pid ? [pid] : []);
+  const ppidOf = purpose === 'act' ? await readPpidTable() : await ppidTable(pid ? [pid] : []);
   const terminals = vscode.window.terminals;
   const refs: TerminalRef[] = await Promise.all(terminals.map(async (t) => ({ name: t.name, shellPid: await t.processId })));
-  const i = matchTerminal(refs, name, pid, ppidOf);
+  const i = matchTerminal(refs, name, pid, ppidOf, purpose === 'reveal');
   if (i === -1) return undefined;
   // Found by ancestry (a table and a pid): remember which session this terminal holds, so a
   // kill that arrives after the session ended still knows which tab it left.
@@ -682,7 +689,7 @@ export async function findAgentTerminal(name: string, pid?: number): Promise<vsc
 }
 
 export async function revealAgentTerminal(name: string, pid?: number): Promise<void> {
-  const term = await findAgentTerminal(name, pid);
+  const term = await findAgentTerminal(name, pid, 'reveal');
   if (term) { term.show(false); return; }
   void vscode.window.showInformationMessage(`AIOS Glass: "${name}" ${t("isn't a terminal in this window — it may be running in another window.")}`);
 }

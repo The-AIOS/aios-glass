@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import * as fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { matchTerminal, parsePpidTable, parseWinPpidTable, type TerminalRef } from '../rituals/terminalMatch';
 
@@ -23,12 +24,31 @@ test('with a process table and no ancestry, even an exact name is not a match', 
   assert.equal(matchTerminal(terms, 'ingest', undefined, table), -1);
 });
 
-test('only when the process table could not be read does an EXACT name match, never a substring', () => {
+test('only when the process table could not be read, and only to REVEAL, does an EXACT name match, never a substring', () => {
   const none = new Map<number, number>();
   const terms: TerminalRef[] = [{ name: 'ingest-notes', shellPid: 900 }, { name: 'ingest', shellPid: 901 }];
-  assert.equal(matchTerminal(terms, 'ingest', 500, none), 1);
-  assert.equal(matchTerminal(terms.slice(0, 1), 'ingest', 500, none), -1);
-  assert.equal(matchTerminal(terms.slice(0, 1), 'ingest', undefined, none), -1);
+  assert.equal(matchTerminal(terms, 'ingest', 500, none, true), 1);
+  assert.equal(matchTerminal(terms.slice(0, 1), 'ingest', 500, none, true), -1);
+  assert.equal(matchTerminal(terms.slice(0, 1), 'ingest', undefined, none, true), -1);
+  /* To send, interrupt or kill: the same-named terminal may be an ended session's tab at a bare
+     prompt, where a typed message runs as a command. No table, no match. */
+  assert.equal(matchTerminal(terms, 'ingest', 500, none), -1);
+});
+
+test("typing into or closing a session's terminal reads the process table fresh; only revealing uses the cache", () => {
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  assert.match(runner, /const ppidOf = purpose === 'act' \? await readPpidTable\(\) : await ppidTable\(pid \? \[pid\] : \[\]\);/);
+  assert.match(runner, /matchTerminal\(refs, name, pid, ppidOf, purpose === 'reveal'\)/);
+  assert.match(runner, /purpose: 'act' \| 'reveal' = 'act'/, 'acting is the default');
+  /* Every caller that types or closes takes the default; only the two that only show pass 'reveal'. */
+  const reveals = [...runner.matchAll(/findAgentTerminal\([^)]*'reveal'\)/g)].length;
+  assert.equal(reveals, 2, 'nameHeld and revealAgentTerminal');
+  for (const fn of ['sendToSession', 'interruptSessionTerminal', 'disposeAgentTerminal', 'closeSessionInTerminal', 'runInPrimarySession']) {
+    const i = runner.indexOf(`export async function ${fn}(`);
+    assert.ok(i > 0, fn);
+    const body = runner.slice(i, runner.indexOf('\n}\n', i));
+    assert.doesNotMatch(body, /'reveal'/, `${fn} acts on the terminal`);
+  }
 });
 
 test('the Windows process table parses to the same pid → ppid map', () => {
