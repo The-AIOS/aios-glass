@@ -321,5 +321,10 @@
   "Should Claude answer in the language you write in again?": "¿Quieres que Claude vuelva a responder en el idioma en que escribes?",
   "Glass is in {lang} now. Should Claude answer in {lang} too?": "Glass ahora está en {lang}. ¿Quieres que Claude también responda en {lang}?",
   "Yes, match": "Sí, igualar",
-  "No, keep it": "No, dejarlo así"
+  "No, keep it": "No, dejarlo así",
+  "Sessions listed": "Sesiones listadas",
+  "All": "Todas",
+  "The App's scope": "El alcance de la App",
+  "every session that is not headless or background, in every window": "todas las sesiones que no son headless ni de fondo, en todas las ventanas",
+  "per window: this window's terminals and folders, your primaries, sessions the inbox messaged, and the framework and App folders": "por ventana: las terminales y carpetas de esta ventana, tus sesiones primarias, las sesiones a las que escribió el inbox, y las carpetas del framework y de la App"
 }

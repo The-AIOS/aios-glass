@@ -146,10 +146,16 @@ export function operatorSessions(all: readonly RunningAgent[], scope?: SessionSc
 }
 const realOr = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
 
+/** The `aiosGlass.sessionScope` setting: 'all' (every session, as Glass always listed them: the
+ *  default) or 'app' (the App's scope, per window). Anything else reads as 'all', so a mistyped value
+ *  never hides a session. Pure. */
+export type SessionScopeChoice = 'all' | 'app';
+export function sessionScopeChoice(raw: unknown): SessionScopeChoice { return raw === 'app' ? 'app' : 'all'; }
+
 /* The scope is built where the editor is (agents/operatorScope registers it at activation); this
-   module stays vscode-free. */
-let scopeSource: ((all: readonly RunningAgent[]) => Promise<SessionScope>) | undefined;
-export function setScopeSource(fn: (all: readonly RunningAgent[]) => Promise<SessionScope>): void { scopeSource = fn; }
+   module stays vscode-free. A source answers `undefined` when no scope applies (the setting is 'all'). */
+let scopeSource: ((all: readonly RunningAgent[]) => Promise<SessionScope | undefined>) | undefined;
+export function setScopeSource(fn: (all: readonly RunningAgent[]) => Promise<SessionScope | undefined>): void { scopeSource = fn; }
 
 export async function listOperatorSessions(): Promise<RunningAgent[]> {
   const all = await listRunningAgents();

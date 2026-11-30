@@ -9,6 +9,8 @@ import { frameworkRoot } from './vault';
 import { claudeLanguageChoice, claudeLanguageSuggestion } from '../core/claudeLanguage';
 import { effectiveLocale } from '../i18n';
 import { parseAvailability, rowsFromUserMd, nextDestination, type AccountRow } from '../core/accounts';
+import { sessionScopeChoice, type SessionScopeChoice } from '../agents/running';
+export type { SessionScopeChoice } from '../agents/running';
 
 /**
  * Read/write Claude Code's own global configuration. Glass surfaces these as
@@ -206,6 +208,17 @@ export function showWeekNumbers(): boolean {
 export async function setShowWeekNumbers(on: boolean): Promise<void> {
   await vscode.workspace.getConfiguration('aiosGlass').update('showWeekNumbers', on, vscode.ConfigurationTarget.Global);
   void vscode.window.showInformationMessage(`AIOS Glass: calendar week numbers ${on ? 'shown' : 'hidden'}.`);
+}
+
+/** Which sessions Glass lists: every session ('all', the default: what Glass always listed) or the
+ *  AIOS App's scope, per window ('app'). Read where the operator's sessions are listed (agents/operatorScope). */
+export function sessionScope(): SessionScopeChoice {
+  return sessionScopeChoice(vscode.workspace.getConfiguration('aiosGlass').get<string>('sessionScope', 'all'));
+}
+
+export async function setSessionScope(value: SessionScopeChoice): Promise<void> {
+  await vscode.workspace.getConfiguration('aiosGlass').update('sessionScope', value, vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage(`AIOS Glass: sessions listed — ${value === 'app' ? "the App's scope, per window" : 'all'}.`);
 }
 
 /** How Glass opens a Markdown note on plain click — Calendar days AND Explorer files.

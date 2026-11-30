@@ -28,5 +28,10 @@
   "Should Claude answer in the language you write in again?": "Should Claude answer in the language you write in again?",
   "Glass is in {lang} now. Should Claude answer in {lang} too?": "Glass is in {lang} now. Should Claude answer in {lang} too?",
   "Yes, match": "Yes, match",
-  "No, keep it": "No, keep it"
+  "No, keep it": "No, keep it",
+  "Sessions listed": "Sessions listed",
+  "All": "All",
+  "The App's scope": "The App's scope",
+  "every session that is not headless or background, in every window": "every session that is not headless or background, in every window",
+  "per window: this window's terminals and folders, your primaries, sessions the inbox messaged, and the framework and App folders": "per window: this window's terminals and folders, your primaries, sessions the inbox messaged, and the framework and App folders"
 }

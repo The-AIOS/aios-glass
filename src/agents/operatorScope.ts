@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { execFile } from 'child_process';
 import { frameworkRoot } from '../home/vault';
+import { sessionScope } from '../home/config';
 import { busLogPath } from '../bus/busSent';
 import { identityNamesIn } from '../core/sessionName';
 import { busNamesFrom, type SessionScope } from './sessionScope';
@@ -104,7 +105,14 @@ async function build(all: readonly RunningAgent[], fw: string | undefined, windo
   return scope;
 }
 
-/** Call once from activate(): from then on every list of the operator's sessions is scoped. */
+/**
+ * Call once from activate(): from then on every list of the operator's sessions follows the
+ * `aiosGlass.sessionScope` setting, read at each list so the cog choice applies at once:
+ * 'all' (the default) applies no scope and lists every session, as Glass always did; 'app' applies
+ * this window's scope, as the App does.
+ */
 export function initOperatorScope(): void {
-  setScopeSource((all) => buildScope(all).catch((e: unknown) => { swallow('operatorScope', e); throw e; }));
+  setScopeSource((all) => (sessionScope() === 'app'
+    ? buildScope(all).catch((e: unknown) => { swallow('operatorScope', e); throw e; })
+    : Promise.resolve(undefined)));
 }
