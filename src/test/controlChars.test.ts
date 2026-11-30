@@ -22,3 +22,12 @@ test('a send with a control character is delivered as a pointer (spillIfLong tak
   for (const t of ['hello\u0015touch /tmp/x\r', 'a\u001b[2Jb', 'a\u0003b', 'a\u009bb', 'two\nlines']) assert.ok(needsPointer(t), JSON.stringify(t));
   for (const t of ['don’t worry', "O'Brien", 'café — ☕']) { assert.equal(needsPointer(t), false, t); assert.equal(hasControlChar(t), false, t); }
 });
+
+test('a session or agent name is quoted on every line that types it (spawn, spawn-kill)', () => {
+  /* The name can come from a daily-note link ("Go with agents") or from the registry, where a
+     session can rename itself to anything: it is never typed bare. */
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  assert.match(runner, /runNew\(`spawn \$\{flag\}\$\{shellQuote\(name\)\}/);
+  assert.equal([...runner.matchAll(/runNew\(`spawn-kill \$\{shellQuote\(name\)\}`/g)].length, 2);
+  assert.doesNotMatch(runner, /`spawn(-kill)? \$\{(flag\}\$\{)?name\}/, 'no bare name left');
+});

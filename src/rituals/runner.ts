@@ -475,7 +475,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
   }
   // A bus spawn's first prompt is bus-typed — record exactly what the worker receives.
   if (opts?.bus && inlineTask) recordTyped(inlineTask, name, 'spawn');
-  runNew(`spawn ${flag}${name}${inlineTask ? ` ${shellQuote(inlineTask)}` : ''}`, { name, icon, color }, name);
+  runNew(`spawn ${flag}${shellQuote(name)}${inlineTask ? ` ${shellQuote(inlineTask)}` : ''}`, { name, icon, color }, name);   // name QUOTED: it can come from a daily-note link
 }
 
 /**
@@ -649,7 +649,7 @@ export async function launchResume(): Promise<void> {
 
 /** Kill a running spawned worker via spawn-kill. */
 export async function launchKill(name: string): Promise<void> {
-  runNew(`spawn-kill ${name}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });
+  runNew(`spawn-kill ${shellQuote(name)}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });   // a session can rename itself to anything: quoted
 }
 
 /**
@@ -665,9 +665,12 @@ export async function launchKill(name: string): Promise<void> {
  * it only shows it. To act, the process table is read fresh and only the process tree decides: the
  * shared table is up to 15 s old on Windows, and a pid Windows reused since is still listed under its
  * old parent, so a cached read could bind a session to the operator's own shell. To reveal, the
- * cached table and, when no table can be read, an exact name are enough.
+ * cached table and, when no table can be read, an exact name are enough. 'locate' only asks whether
+ * the terminal is in this window (the send loop's check, every pass): the cached table, which rescans
+ * when the session's pid is missing from it, and never a name; the send itself then acts. A caller
+ * acting on several sessions at once passes one fresh table read for all of them (`freshTable`).
  */
-export async function findAgentTerminal(name: string, pid?: number, purpose: 'act' | 'reveal' = 'act'): Promise<vscode.Terminal | undefined> {
+export async function findAgentTerminal(name: string, pid?: number, purpose: 'act' | 'locate' | 'reveal' = 'act', freshTable?: ReadonlyMap<number, number>): Promise<vscode.Terminal | undefined> {
   // When the caller didn't supply a pid, resolve it from the session registry
   // (~/.claude/sessions/<pid>.json — authoritative even for resumed / bare
   // `claude --resume` / externally-started sessions), so a terminal Glass didn't
@@ -676,7 +679,7 @@ export async function findAgentTerminal(name: string, pid?: number, purpose: 'ac
     try { pid = (await listRunningAgents()).find((a) => a.name === name)?.pid; }
     catch { /* registry unreadable → no pid, so no ancestry match */ }
   }
-  const ppidOf = purpose === 'act' ? await readPpidTable() : await ppidTable(pid ? [pid] : []);
+  const ppidOf = purpose === 'act' ? (freshTable ?? await readPpidTable()) : await ppidTable(pid ? [pid] : []);
   const terminals = vscode.window.terminals;
   const refs: TerminalRef[] = await Promise.all(terminals.map(async (t) => ({ name: t.name, shellPid: await t.processId })));
   const i = matchTerminal(refs, name, pid, ppidOf, purpose === 'reveal');
@@ -811,7 +814,7 @@ export async function disposeAgentTerminal(name: string, pid?: number): Promise<
   const [ppidOf, ttys] = left.length ? await Promise.all([readPpidTable(), readTtyTable()]) : [new Map<number, number>(), new Map<number, string>()];
   const plan = killPlan({ terminalHere: false, live, left, ppidOf, ttys, renamed });
   if (plan.do === 'spawn-kill') {
-    runNew(`spawn-kill ${name}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });
+    runNew(`spawn-kill ${shellQuote(name)}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });   // a session can rename itself to anything: quoted
     return { did: 'spawn-kill', closed: 0, busy: [] };
   }
   if (plan.do === 'close-left') {

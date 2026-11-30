@@ -150,7 +150,7 @@ test('wiring: every line the runner types is in the terminal\'s dialect', () => 
   assert.match(fn, /spawnOption\('effort', TYPED_SHELL\)/);
   assert.match(fn, /spawnOption\('advisor', TYPED_SHELL\)/);
   assert.match(fn, /readRc\), TYPED_SHELL\);/, 'the model flag is spelled for the terminal');
-  assert.match(fn, /runNew\(`spawn \$\{flag\}\$\{name\}\$\{inlineTask \? ` \$\{shellQuote\(inlineTask\)\}` : ''\}`/);
+  assert.match(fn, /runNew\(`spawn \$\{flag\}\$\{shellQuote\(name\)\}\$\{inlineTask \? ` \$\{shellQuote\(inlineTask\)\}` : ''\}`/);
   assert.match(runner, /resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, TYPED_SHELL\)/);
   assert.match(runner, /healthHelpCmd\(claudeBin\(\), file, prompt, TYPED_SHELL\)/);
   assert.doesNotMatch(code(runner), /'\\\\''/, 'no POSIX-only quoting left in the runner');
