@@ -9,18 +9,24 @@ on:
     tags: ['v*']
   workflow_dispatch: {}
 
-# Needed by the Release step at the end of the job. Absent, the default GITHUB_TOKEN can be
-# read-only (GitHub's newer default) and `gh release create` fails with a 403 — on the first
-# tag that uses it, which is a release. Stated rather than inherited.
-permissions:
-  contents: write
+# Nothing at the workflow level: the one job states exactly what it needs, below.
+permissions: {}
 
 jobs:
   publish:
-    # OVSX_TOKEN lives in the `release` environment, not the repository: GitHub gives it to this job
-    # only on main or a v* tag, and only after the owner approves the run (PUBLISHING.md).
+    # The `release` environment: GitHub runs this job only on main or a v* tag, and only after the
+    # owner approves the run (PUBLISHING.md). Open VSX's trusted publisher is pinned to it, so no
+    # other job, workflow or branch can obtain a publishing token.
     environment: release
     runs-on: ubuntu-latest
+    permissions:
+      # The Release step at the end. Absent, the default GITHUB_TOKEN can be read-only (GitHub's
+      # newer default) and `gh release create` fails with a 403 on the first tag that uses it.
+      contents: write
+      # Trusted publishing (#50): lets this job ask GitHub for a short-lived OIDC identity token
+      # ("repository The-AIOS/aios-glass, workflow publish.yml, environment release"), which Open
+      # VSX exchanges for a publishing token that expires within minutes. Nothing is stored.
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
@@ -51,11 +57,11 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish to Open VSX
+      # Trusted publishing, with no token passed: ovsx uses a token whenever one is given (-p or
+      # OVSX_PAT), and only exchanges the OIDC identity when none is. Pinned, never latest.
+      - name: Publish to Open VSX (trusted publishing)
         if: steps.check.outputs.exists == 'false'
-        run: npx --yes ovsx publish aios-glass.vsix -p "$OVSX_TOKEN"
-        env:
-          OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
+        run: npx --yes ovsx@1.4.0 publish aios-glass.vsix --trusted-publishing
 
       - name: Keep the .vsix as a build artifact
         uses: actions/upload-artifact@v7
