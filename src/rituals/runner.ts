@@ -140,7 +140,23 @@ async function pickTarget(style?: TermStyle): Promise<{ terminal: vscode.Termina
  * has a Claude session gets the bare `/slash` typed into it. We detect a live
  * Claude by scanning the terminal's shell process tree.
  */
+/**
+ * Nothing Glass types into a terminal carries a control character (core/busPayload CONTROL_CHAR):
+ * the line editor acts on it as a key, whatever the quoting, so a value read from a note, the
+ * registry or USER.md could otherwise end the line and start another. Refused, logged and shown.
+ */
+function untypable(text: string, what: string): boolean {
+  if (!hasControlChar(text)) return false;
+  log(`${what}: REFUSED, it holds a control character and is never typed into a terminal`);
+  void vscode.window.showErrorMessage(`AIOS Glass: ${what} was not run: it holds a control character, which is never typed into a terminal.`);
+  return true;
+}
+
+/** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
+const WORKER_NAME = /^[A-Za-z0-9_-]+$/;
+
 async function runInSession(slash: string, style?: TermStyle): Promise<void> {
+  if (untypable(slash, 'the command')) return;
   const target = await pickTarget(style);
   if (!target) return;
   target.terminal.show();
@@ -203,6 +219,7 @@ export async function terminalHasClaude(terminal: vscode.Terminal): Promise<bool
 
 /** Run a full shell command line in a fresh terminal (always-new actions). */
 function runNew(cmdline: string, style?: TermStyle, session?: string): void {
+  if (untypable(cmdline, 'the command line')) return;
   void (async () => {
     if (await nameHeld(cmdline)) return;
     const term = newTerminal(style);
@@ -354,6 +371,7 @@ export async function launchSkill(name: string, context?: string, style?: TermSt
  * normal Terminal-Control routing (which can start a fresh session).
  */
 export async function runInPrimarySession(slash: string): Promise<void> {
+  if (untypable(slash, 'the command')) return;
   const name = primaryName();
   if (name) {
     const live = (await listRunningAgents()).find((a) => a.name === name);
@@ -371,6 +389,7 @@ export async function runInPrimarySession(slash: string): Promise<void> {
  * the active terminal; disambiguates if several Claude sessions are live.
  */
 export async function runInActiveClaude(slash: string): Promise<void> {
+  if (untypable(slash, 'the command')) return;
   const active = vscode.window.activeTerminal;
   if (active && (await terminalHasClaude(active))) { active.show(); active.sendText(slash); return; }
 
@@ -406,6 +425,11 @@ export async function runRitualPicker(): Promise<void> {
 
 /** Spawn a named worker via the spawn wrapper (always a fresh terminal). */
 export async function launchSpawn(name: string, task?: string, opts?: { model?: string; launcherDefault?: boolean; bus?: boolean; effort?: string; advisorModel?: string }): Promise<void> {
+  if (!WORKER_NAME.test(name)) {
+    log(`spawn: REFUSED, '${name.replace(/[^\x20-\x7e]/g, '?')}' is not a worker name (letters, digits, _ -), which is all the spawn wrapper accepts`);
+    void vscode.window.showErrorMessage(`AIOS Glass: “${name.replace(/[^\x20-\x7e]/g, '?')}” is not a worker name (letters, digits, _ -), so nothing was started.`);
+    return;
+  }
   // Icon comes from the agent's own context (declared frontmatter `icon:`, else
   // inferred from its name/group/description) — so `lawyer` gets ⚖, `accountant`
   // a graph, etc. Builder keeps a distinct amber tab.
@@ -502,6 +526,13 @@ export async function launchCommandInNewSession(command: string, arg?: string, l
  * the named primary wrapper in a fresh terminal to begin everything.
  */
 export async function launchPrimary(name: string): Promise<void> {
+  /* The name is typed as the whole command (the primary's wrapper), so it is checked, not quoted:
+     in PowerShell a quoted word is a string, not a call. */
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+    log(`launchPrimary: REFUSED, '${name.replace(/[^\x20-\x7e]/g, '?')}' is not a session name (letters, digits, . _ -)`);
+    void vscode.window.showErrorMessage(`AIOS Glass: the primary session's name in USER.md is not a plain name (letters, digits, . _ -), so it was not started.`);
+    return;
+  }
   const running = await listRunningAgents();
   const match = running.find((a) => a.name === name);
   if (match) {
@@ -905,7 +936,7 @@ export async function askAios(intent: string): Promise<void> {
     `tell me in one line which you chose and why, then execute it. If nothing fits, say so and suggest the 2-3 closest options.`;
   /* Async now (it reads the registry), so a throw would surface as an unhandled rejection in callers
      that used to catch it synchronously — contain it here instead. */
-  try { runNew(`${claudeBin()} --name ${name} ${shellQuote(prompt)}`, { name, icon: 'sparkle', color: 'terminal.ansiYellow' }, name); }
+  try { runNew(`${claudeBin()} --name ${shellQuote(name)} ${shellQuote(prompt)}`, { name, icon: 'sparkle', color: 'terminal.ansiYellow' }, name); }
   catch (e) { swallow('askAios → runNew', e); }
 }
 

@@ -1093,6 +1093,7 @@ export function activate(context: vscode.ExtensionContext): void {
        stamped on, and everything downstream (needle, baseline, provenance) must see that text. */
     let text = deliverText.text;
     let firstTypedAt = 0;
+    let stampDropLogged = false;   // said once per send, not on every pass of a hold
     const MAX_HOLD_MS = TIMINGS.MAX_HOLD_MS;   // protocol value — verification budget AFTER the first type
     const myKey = heldPath ? path.basename(heldPath) : '';
     let myQueuedAt = started;
@@ -1186,7 +1187,7 @@ export function activate(context: vscode.ExtensionContext): void {
            re-spill it, typing a pointer while the needle looks for the long text. */
         const stamped = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
         const over = needsPointer(stamped) && !needsPointer(deliverText.text);
-        if (over) log(`spawn-inbox: send → '${name}' delivered without its queue-age stamp, which would take it past the inline limit`);
+        if (over && !stampDropLogged) { stampDropLogged = true; log(`spawn-inbox: send → '${name}' delivered without its queue-age stamp, which would take it past the inline limit`); }
         text = over ? deliverText.text : stamped;
       }
       const needleFor = safeNeedle(text);

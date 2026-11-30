@@ -31,3 +31,21 @@ test('a session or agent name is quoted on every line that types it (spawn, spaw
   assert.equal([...runner.matchAll(/runNew\(`spawn-kill \$\{shellQuote\(name\)\}`/g)].length, 2);
   assert.doesNotMatch(runner, /`spawn(-kill)? \$\{(flag\}\$\{)?name\}/, 'no bare name left');
 });
+
+test('nothing Glass types into a terminal carries a control character; names must have the wrapper\'s shape', () => {
+  /* Quoting does not help against a control character: the line editor acts on it as a key. Measured
+     in zsh and bash with a daily-note link [[w\u0015…\rz]]: quoted, it still ran. */
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  const body = (sig: string) => { const i = runner.indexOf(sig); assert.ok(i >= 0, sig); return runner.slice(i, i + 400); };
+  assert.match(body('function runNew(cmdline: string'), /\{\n  if \(untypable\(cmdline, 'the command line'\)\) return;/);
+  assert.match(body('async function runInSession(slash: string'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
+  assert.match(body('export async function runInPrimarySession(slash: string)'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
+  assert.match(body('export async function runInActiveClaude(slash: string)'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
+  assert.match(body('export async function launchSpawn(name: string'), /if \(!WORKER_NAME\.test\(name\)\) \{/);
+  assert.match(body('export async function launchPrimary(name: string)'), /if \(!\/\^\[A-Za-z0-9\._-\]\+\$\/\.test\(name\)\) \{/);
+  assert.match(runner, /const WORKER_NAME = \/\^\[A-Za-z0-9_-\]\+\$\/;/);
+  assert.match(runner, /--name \$\{shellQuote\(name\)\} \$\{shellQuote\(prompt\)\}/, 'askAios quotes its name');
+  const WORKER_NAME = /^[A-Za-z0-9_-]+$/;
+  for (const bad of ['w\u0015touch x\rz', 'x$(id)', 'a b', 'a;b', '']) assert.equal(WORKER_NAME.test(bad), false, JSON.stringify(bad));
+  for (const ok of ['aios-app', 'content_writer', 'Lawyer2']) assert.ok(WORKER_NAME.test(ok), ok);
+});
