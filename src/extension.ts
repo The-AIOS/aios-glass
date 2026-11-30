@@ -1585,8 +1585,8 @@ export function activate(context: vscode.ExtensionContext): void {
         const wm = workerModel();
         if (!wm) return;
         log(`spawn-inbox: resume '${name}' — no transcript; falling back to spawn as asked`);
-        await launchSpawn(name, prompt, { model: wm.model, launcherDefault: wm.launcherDefault, bus: true, ...c4Launch });
-        releaseRequest(held, false);
+        const started = await launchSpawn(name, prompt, { model: wm.model, launcherDefault: wm.launcherDefault, bus: true, ...c4Launch });
+        if (started) releaseRequest(held, false); else releaseRequest(held, true, 'refused before it was typed (see the AIOS Glass log)');
       } else {
         // default: spawn. Optional model/tier — pick by cognitive load (Calibrate-Don't-Choose).
         const task = typeof req.task === 'string' ? req.task : '';
@@ -1600,8 +1600,8 @@ export function activate(context: vscode.ExtensionContext): void {
         const wm = workerModel();
         if (!wm) return;
         log(`spawn-inbox: spawning '${name}'${task ? ' with task' : ''}${wm.model ? ` [model ${wm.model}]` : ''}`);
-        await launchSpawn(name, task, { model: wm.model, launcherDefault: wm.launcherDefault, bus: true, ...c4Launch });
-        releaseRequest(held, false);
+        const started = await launchSpawn(name, task, { model: wm.model, launcherDefault: wm.launcherDefault, bus: true, ...c4Launch });
+        if (started) releaseRequest(held, false); else releaseRequest(held, true, 'refused before it was typed (see the AIOS Glass log)');   // a refusal is a dead letter, never a silent success
       }
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);

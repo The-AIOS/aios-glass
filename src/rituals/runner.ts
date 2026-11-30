@@ -218,8 +218,9 @@ export async function terminalHasClaude(terminal: vscode.Terminal): Promise<bool
 }
 
 /** Run a full shell command line in a fresh terminal (always-new actions). */
-function runNew(cmdline: string, style?: TermStyle, session?: string): void {
-  if (untypable(cmdline, 'the command line')) return;
+/** False when the line is refused (it holds a control character): nothing was typed. */
+function runNew(cmdline: string, style?: TermStyle, session?: string): boolean {
+  if (untypable(cmdline, 'the command line')) return false;
   void (async () => {
     if (await nameHeld(cmdline)) return;
     const term = newTerminal(style);
@@ -228,6 +229,7 @@ function runNew(cmdline: string, style?: TermStyle, session?: string): void {
     // The terminal was made for this session: note it now, before the session reaches the registry.
     if (session) { const sp = await term.processId; if (sp) rememberTab(sp, { name: session, tabName: term.name }); }
   })().catch((e) => swallow('runNew', e));
+  return true;
 }
 
 // ── Which session each terminal last held (rituals/endedTabs) ─────────────────────────────
@@ -424,11 +426,11 @@ export async function runRitualPicker(): Promise<void> {
 // ── Always-new actions ────────────────────────────────────────────────────
 
 /** Spawn a named worker via the spawn wrapper (always a fresh terminal). */
-export async function launchSpawn(name: string, task?: string, opts?: { model?: string; launcherDefault?: boolean; bus?: boolean; effort?: string; advisorModel?: string }): Promise<void> {
+export async function launchSpawn(name: string, task?: string, opts?: { model?: string; launcherDefault?: boolean; bus?: boolean; effort?: string; advisorModel?: string }): Promise<boolean> {
   if (!WORKER_NAME.test(name)) {
     log(`spawn: REFUSED, '${name.replace(/[^\x20-\x7e]/g, '?')}' is not a worker name (letters, digits, _ -), which is all the spawn wrapper accepts`);
     void vscode.window.showErrorMessage(`AIOS Glass: “${name.replace(/[^\x20-\x7e]/g, '?')}” is not a worker name (letters, digits, _ -), so nothing was started.`);
-    return;
+    return false;
   }
   // Icon comes from the agent's own context (declared frontmatter `icon:`, else
   // inferred from its name/group/description) — so `lawyer` gets ⚖, `accountant`
@@ -494,12 +496,12 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
         `instructions silently.`,
       );
       log(`spawn '${name}': ABORTED — task file not written safely (${(e as Error).message}); truncating or inlining is not an option`);
-      return;
+      return false;
     }
   }
   // A bus spawn's first prompt is bus-typed — record exactly what the worker receives.
   if (opts?.bus && inlineTask) recordTyped(inlineTask, name, 'spawn');
-  runNew(`spawn ${flag}${shellQuote(name)}${inlineTask ? ` ${shellQuote(inlineTask)}` : ''}`, { name, icon, color }, name);   // name QUOTED: it can come from a daily-note link
+  return runNew(`spawn ${flag}${shellQuote(name)}${inlineTask ? ` ${shellQuote(inlineTask)}` : ''}`, { name, icon, color }, name);   // name QUOTED: it can come from a daily-note link
 }
 
 /**
@@ -512,13 +514,13 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
  * (a URL) is appended to the slash. Flag-with-value before the prompt is safe
  * (`--name` takes its value, the slash is the positional initial-prompt).
  */
-export async function launchCommandInNewSession(command: string, arg?: string, label?: string): Promise<void> {
+export async function launchCommandInNewSession(command: string, arg?: string, label?: string): Promise<boolean> {
   const slash = `${command}${arg && arg.trim() ? ` ${arg.trim()}` : ''}`;
   const base = (label || command.replace(/^\/(?:aios:)?/, ''))
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const name = base && /^[a-z0-9]/.test(base) ? base.slice(0, 28).replace(/-+$/, '') : '';
   const nameArg = name ? `--name ${name} ` : '';
-  runNew(`${claudeBin()} ${nameArg}${shellQuote(slash)}`, { name: name || 'AIOS', icon: 'play', color: 'terminal.ansiCyan' }, name || undefined);
+  return runNew(`${claudeBin()} ${nameArg}${shellQuote(slash)}`, { name: name || 'AIOS', icon: 'play', color: 'terminal.ansiCyan' }, name || undefined);
 }
 
 /**

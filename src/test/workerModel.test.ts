@@ -109,7 +109,7 @@ test('Glass\'s own buttons ask for no model, so they start what the App starts f
      one of them is a rule of Glass's own: it has to be the model the App passes there too. */
   for (const [file, call] of [
     [['src', 'agents', 'spawn.ts'], /await launchSpawn\(name, task\);/],
-    [['src', 'tasks', 'goWithAgents.ts'], /await launchSpawn\(s\.agents\[0\], s\.task\);/],
+    [['src', 'tasks', 'goWithAgents.ts'], /await launchSpawn\(s\.agents\[0\], s\.task\)\)/],
     [['src', 'create', 'create.ts'], /await launchSpawn\('aios-builder', task\);/],
     [['src', 'extension.ts'], /\(\) => launchSpawn\('onboarding-aios'\)\)/],
   ] as const) {

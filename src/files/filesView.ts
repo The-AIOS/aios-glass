@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { hasControlChar } from '../core/busPayload';
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
@@ -470,6 +471,7 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
         // Insert the path into the active terminal (no newline) — the reliable
         // "drag to terminal" alternative when a real DnD into the terminal isn't possible.
         if (typeof msg.path !== 'string' || !this.isAllowed(msg.path)) return;
+        if (hasControlChar(msg.path)) { vscode.window.setStatusBarMessage('$(warning) This file name holds a control character, so it is not typed into the terminal', 4000); return; }   // quoting does not stop one
         const t = vscode.window.activeTerminal;
         if (t) { t.show(true); t.sendText(quotePath(msg.path) + ' ', false); }
         else vscode.window.setStatusBarMessage('$(info) No active terminal — open one first', 2500);

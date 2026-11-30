@@ -37,7 +37,7 @@ test('nothing Glass types into a terminal carries a control character; names mus
      in zsh and bash with a daily-note link [[w\u0015…\rz]]: quoted, it still ran. */
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
   const body = (sig: string) => { const i = runner.indexOf(sig); assert.ok(i >= 0, sig); return runner.slice(i, i + 400); };
-  assert.match(body('function runNew(cmdline: string'), /\{\n  if \(untypable\(cmdline, 'the command line'\)\) return;/);
+  assert.match(body('function runNew(cmdline: string'), /\{\n  if \(untypable\(cmdline, 'the command line'\)\) return false;/);
   assert.match(body('async function runInSession(slash: string'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
   assert.match(body('export async function runInPrimarySession(slash: string)'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
   assert.match(body('export async function runInActiveClaude(slash: string)'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
@@ -48,4 +48,15 @@ test('nothing Glass types into a terminal carries a control character; names mus
   const WORKER_NAME = /^[A-Za-z0-9_-]+$/;
   for (const bad of ['w\u0015touch x\rz', 'x$(id)', 'a b', 'a;b', '']) assert.equal(WORKER_NAME.test(bad), false, JSON.stringify(bad));
   for (const ok of ['aios-app', 'content_writer', 'Lawyer2']) assert.ok(WORKER_NAME.test(ok), ok);
+});
+
+test('"Go with agents" stamps only the lines that launched; a bus spawn refused before typing is a dead letter', () => {
+  const go = fs.readFileSync('src/tasks/goWithAgents.ts', 'utf8');
+  assert.match(go, /if \(await launchSpawn\(s\.agents\[0\], s\.task\)\) launched\.add\(p\);/);
+  assert.match(go, /if \(await launchCommandInNewSession\(s\.command, s\.arg, s\.task\)\) launched\.add\(p\);/);
+  assert.match(go, /for \(const p of picks\) \{\n      if \(!launched\.has\(p\)\) continue;/);
+  const ext = fs.readFileSync('src/extension.ts', 'utf8');
+  assert.equal([...ext.matchAll(/if \(started\) releaseRequest\(held, false\); else releaseRequest\(held, true, /g)].length, 2);
+  const files = fs.readFileSync('src/files/filesView.ts', 'utf8');
+  assert.match(files, /if \(hasControlChar\(msg\.path\)\) \{[^\n]*return; \}[^\n]*\n\s*const t = vscode\.window\.activeTerminal;/, 'a path holding a control character is never typed');
 });
