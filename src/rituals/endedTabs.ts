@@ -113,7 +113,9 @@ export function runningIn(shellPid: number, ppidOf: ReadonlyMap<number, number>,
   const own = ttys.get(shellPid);
   const kids = childrenOf(shellPid, ppidOf);
   if (!own || /^\?+$/.test(own)) return kids;
-  return kids.filter((c) => ttys.get(c) === own);
+  /* The two tables are separate reads: a child forked between them has no terminal here yet, and
+     counts as running (a doubt never closes a terminal). */
+  return kids.filter((c) => { const t = ttys.get(c); return t === undefined || t === own; });
 }
 
 /** Of `left`, the terminals whose current title differs from the title noted for the session. */

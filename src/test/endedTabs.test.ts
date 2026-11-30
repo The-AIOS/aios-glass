@@ -112,6 +112,11 @@ test('killPlan: an idle shell keeping a zpty worker is closed; one with a stoppe
     'control: without terminals (Windows) any child is running, as before');
 });
 
+test('runningIn: a child missing from the terminal table (forked between the two reads) is running', () => {
+  const ppidOf = new Map([[100, 1], [101, 100], [102, 100]]);
+  assert.deepEqual(runningIn(100, ppidOf, new Map([[100, 'ttys020'], [101, 'ttys021']])), [102]);
+});
+
 test('runningIn: a shell with no terminal keeps the child rule', () => {
   const ppidOf = new Map([[400, 1], [401, 400]]);
   assert.deepEqual(runningIn(400, ppidOf, new Map([[400, '?'], [401, '?']])), [401]);
