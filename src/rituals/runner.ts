@@ -22,7 +22,8 @@ import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarg
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
 import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
-import { matchTerminal, parsePpidTable, parseWinPpidTable, WIN_PPID_COMMAND, type TerminalRef, ancestorsOf } from './terminalMatch';
+import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
+import { ppidTable, readPpidTable, invalidatePpidTable } from '../agents/ppidTable';
 
 /**
  * The core "glass" mechanic: a click launches an existing AIOS command via
@@ -243,13 +244,14 @@ async function openShellPids(): Promise<{ term: vscode.Terminal; shellPid: numbe
  * because a kill only considers terminals that are open (tabsLeftBy).
  * Fed every few seconds for the live sessions, whether or not the Home view is visible, so a
  * session started in any terminal (one Glass reused, one the operator opened) is known before
- * it ends.
+ * it ends. On Windows the feed reads a process table cached for up to 15 s (agents/ppidTable):
+ * the AIOS App froze on one CIM scan per poll.
  */
 export function initTabLedger(ctx: vscode.ExtensionContext): void {
   tabLedgerStore = ctx.workspaceState;
   const stored = ctx.workspaceState.get<TabLedger>(TAB_LEDGER_KEY);
   tabLedger = stored && typeof stored === 'object' ? stored : {};
-  const prune = (): void => { void openShellPids().then((open) => saveTabLedger(pruneLedger(tabLedger, open.map((o) => o.shellPid)))).catch((e) => swallow('tabLedger', e)); };
+  const prune = (): void => { invalidatePpidTable(); void openShellPids().then((open) => saveTabLedger(pruneLedger(tabLedger, open.map((o) => o.shellPid)))).catch((e) => swallow('tabLedger', e)); };
   ctx.subscriptions.push(vscode.window.onDidCloseTerminal(prune));
   let busy = false;
   const feed = setInterval(() => {
@@ -263,11 +265,11 @@ export function initTabLedger(ctx: vscode.ExtensionContext): void {
 /**
  * Note, for every live session, the terminal of this window that holds it (by process ancestry).
  * Called from the Home panel's poll, so a session started in a terminal Glass did not create, or
- * renamed since, is known before it ends. One process-table read per call.
+ * renamed since, is known before it ends. One process-table read per call (on Windows, a cached one).
  */
 export async function noteLiveSessions(agents: readonly { name: string; pid: number; sessionId?: string }[]): Promise<void> {
   if (!agents.length || !vscode.window.terminals.length) return;
-  const ppidOf = await getPpidMap();
+  const ppidOf = await ppidTable(agents.map((a) => a.pid));
   if (ppidOf.size === 0) return;
   const open = await openShellPids();
   for (const a of agents) {
@@ -599,7 +601,7 @@ export async function launchResume(): Promise<void> {
     if (closed || Date.now() - started > 180000) { sub.dispose(); return; }
     try {
       const agents = await listRunningAgents();
-      const ppidOf = await getPpidMap();
+      const ppidOf = await ppidTable(agents.map((a) => a.pid));
       for (const a of agents) {
         if (!a.name || a.name === '(unnamed)') continue;
         // Walk the session pid's ancestry — if it passes through our shell, it's
@@ -633,27 +635,6 @@ export async function launchKill(name: string): Promise<void> {
 }
 
 /**
- * pid → ppid map, for walking the process tree. `ps` on macOS and Linux; PowerShell on
- * Windows, which has no `ps`. EMPTY means the table could not be read — matchTerminal
- * treats that, and only that, as "ancestry unknown".
- */
-function getPpidMap(): Promise<Map<number, number>> {
-  return new Promise((resolve) => {
-    const none = new Map<number, number>();
-    try {
-      if (process.platform === 'win32') {
-        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_PPID_COMMAND],
-          { maxBuffer: 8 * 1024 * 1024, timeout: 10000, windowsHide: true },
-          (err, out) => resolve(!err && out ? parseWinPpidTable(String(out)) : none));
-        return;
-      }
-      execFile('ps', ['-axo', 'pid=,ppid='], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 },
-        (err, out) => resolve(!err && out ? parsePpidTable(String(out)) : none));
-    } catch { resolve(none); }
-  });
-}
-
-/**
  * The integrated terminal in THIS window that holds a running session, or undefined.
  * Matches by PROCESS TREE (rename-proof): the terminal whose shell is an ancestor of the
  * session's claude PID. Never by name — a tab's name is not an identity (it can be renamed, and
@@ -670,7 +651,7 @@ export async function findAgentTerminal(name: string, pid?: number): Promise<vsc
     try { pid = (await listRunningAgents()).find((a) => a.name === name)?.pid; }
     catch { /* registry unreadable → no pid, so no ancestry match */ }
   }
-  const ppidOf = await getPpidMap();
+  const ppidOf = await ppidTable(pid ? [pid] : []);
   const terminals = vscode.window.terminals;
   const refs: TerminalRef[] = await Promise.all(terminals.map(async (t) => ({ name: t.name, shellPid: await t.processId })));
   const i = matchTerminal(refs, name, pid, ppidOf);
@@ -788,7 +769,7 @@ export async function interruptSessionTerminal(name: string, pid?: number): Prom
  */
 export async function disposeAgentTerminal(name: string, pid?: number): Promise<KillOutcome> {
   const t = await findAgentTerminal(name, pid);
-  if (t) { t.dispose(); return { did: 'disposed', closed: 1, busy: [] }; }
+  if (t) { t.dispose(); invalidatePpidTable(); return { did: 'disposed', closed: 1, busy: [] }; }
   const live = (await listRunningAgents()).some((a) => (pid ? a.pid === pid : a.name === name));
   // The session is gone from the registry: the terminal it ran in is still open at a shell
   // prompt. Close the one the ledger names (never one found by name), unless its shell is busy.
@@ -802,13 +783,14 @@ export async function disposeAgentTerminal(name: string, pid?: number): Promise<
   // its running process ("claude", then "zsh"), so a changed title there says nothing about the operator.
   const named = open.filter((o) => !!(o.term.creationOptions as { name?: string } | undefined)?.name);
   const renamed = renamedTabs(tabLedger, left, new Map(named.map((o) => [o.shellPid, o.term.name] as [number, string])));
-  const plan = killPlan({ terminalHere: false, live, left, ppidOf: left.length ? await getPpidMap() : new Map(), renamed });
+  const plan = killPlan({ terminalHere: false, live, left, ppidOf: left.length ? await readPpidTable() : new Map(), renamed });
   if (plan.do === 'spawn-kill') {
     runNew(`spawn-kill ${name}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });
     return { did: 'spawn-kill', closed: 0, busy: [] };
   }
   if (plan.do === 'close-left') {
     for (const sp of plan.close) open.find((o) => o.shellPid === sp)?.term.dispose();
+    invalidatePpidTable();
     return { did: 'closed-left', closed: plan.close.length, busy: plan.busy, renamed: plan.renamed };
   }
   return { did: 'nothing', closed: 0, busy: [] };
