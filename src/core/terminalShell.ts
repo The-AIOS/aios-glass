@@ -15,7 +15,7 @@
  *     (zsh first, the shell whose rc the spawn installer writes when $SHELL is not bash).
  */
 import * as path from 'path';
-import { typedShellFor, type TypedShell } from './spawnShell';
+import { quoteFor, typedShellFor, type TypedShell } from './spawnShell';
 
 const POSIX = new Set(['bash', 'sh', 'zsh', 'dash']);
 const POWERSHELL = new Set(['pwsh', 'powershell']);
@@ -45,4 +45,17 @@ export function glassTerminalShell(platform: NodeJS.Platform, defaultShell: stri
   }
   const sh = ['/bin/zsh', '/bin/bash', '/bin/sh'].find((p) => exists(p)) ?? '/bin/sh';
   return { shellPath: sh, pinned: sh, dialect: 'posix' };
+}
+
+/**
+ * What the Explorer's "insert path" types into the active terminal (aios-glass#62, from the review).
+ * Into a terminal Glass opened, the path quoted in that terminal's dialect. On Windows, a terminal Glass
+ * did not open may be Command Prompt, where no quoting Glass writes stops `&`, so nothing is typed: the
+ * caller copies the path instead. On macOS and Linux every terminal is taken as POSIX, as before.
+ */
+export function pathInsertion(platform: NodeJS.Platform, glassTerminal: boolean, dialect: TypedShell, p: string): { text: string } | { copyInstead: true } {
+  if (platform === 'win32' && !glassTerminal) return { copyInstead: true };
+  if (platform === 'win32') return { text: quoteFor(p, dialect) + ' ' };
+  /* POSIX, as before: a plain path bare, anything else in single quotes. */
+  return { text: (/[^A-Za-z0-9._/\-]/.test(p) ? quoteFor(p, 'posix') : p) + ' ' };
 }
