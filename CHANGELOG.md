@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Windows: if your editor's default terminal is Command Prompt, the terminals Glass opens for sessions now open in PowerShell.** Glass types each session's command for PowerShell, and Command Prompt reads that quoting differently, so a task holding `&` could run a command of its own. Your default terminal stays as it is for the terminals you open; a default of PowerShell or Git Bash is kept for Glass's terminals too. On macOS and Linux, a default shell other than bash, sh, zsh or dash (fish, for example) opens Glass's session terminals in zsh, or bash (The-AIOS/aios-glass#62).
+
 ## [0.5.18] — 2026-12-01
 
 > **The bus drops nothing in silence, the day's nudges ask the right question, and Glass follows `CLAUDE_CONFIG_DIR`.** Parity with the AIOS App 0.18.0; ships with framework v0.8.21. Open VSX updates Glass for you; the new build runs after you restart the IDE.
