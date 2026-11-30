@@ -153,7 +153,7 @@ function untypable(text: string, what: string): boolean {
 }
 
 /** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
-const WORKER_NAME = /^[A-Za-z0-9_-]+$/;
+const WORKER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;   // never a leading '-': the wrapper refuses it, and a shell reads it as an option
 
 async function runInSession(slash: string, style?: TermStyle): Promise<void> {
   if (untypable(slash, 'the command')) return;

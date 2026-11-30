@@ -43,10 +43,10 @@ test('nothing Glass types into a terminal carries a control character; names mus
   assert.match(body('export async function runInActiveClaude(slash: string)'), /\{\n  if \(untypable\(slash, 'the command'\)\) return;/);
   assert.match(body('export async function launchSpawn(name: string'), /if \(!WORKER_NAME\.test\(name\)\) \{/);
   assert.match(body('export async function launchPrimary(name: string)'), /if \(!\/\^\[A-Za-z0-9\._-\]\+\$\/\.test\(name\)\) \{/);
-  assert.match(runner, /const WORKER_NAME = \/\^\[A-Za-z0-9_-\]\+\$\/;/);
+  assert.match(runner, /const WORKER_NAME = \/\^\[A-Za-z0-9_\]\[A-Za-z0-9_-\]\*\$\/;/);
   assert.match(runner, /--name \$\{shellQuote\(name\)\} \$\{shellQuote\(prompt\)\}/, 'askAios quotes its name');
-  const WORKER_NAME = /^[A-Za-z0-9_-]+$/;
-  for (const bad of ['w\u0015touch x\rz', 'x$(id)', 'a b', 'a;b', '']) assert.equal(WORKER_NAME.test(bad), false, JSON.stringify(bad));
+  const WORKER_NAME = new RegExp(/const WORKER_NAME = \/(.*?)\/;/.exec(runner)![1]);   // the rule as written in runner.ts
+  for (const bad of ['w\u0015touch x\rz', 'x$(id)', 'a b', 'a;b', '', '-x', '--help']) assert.equal(WORKER_NAME.test(bad), false, JSON.stringify(bad));
   for (const ok of ['aios-app', 'content_writer', 'Lawyer2']) assert.ok(WORKER_NAME.test(ok), ok);
 });
 
