@@ -1,4 +1,5 @@
 import { resolveGlassTheme, shouldSyncToWorkbench } from './themeResolve';
+import { frameworkLadder } from '../core/modelLadder';
 import { resolveBash } from './resolveBash';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
@@ -172,10 +173,31 @@ export type { ModelOption } from './modelOptions';
 /** The default-model picker's choices (home/modelOptions). From ~/.claude.json only the key
  *  `additionalModelOptionsCache` is read. */
 export function modelOptions(): ModelOption[] {
+  refreshFrameworkLadder();
   let extra: unknown;
   try { extra = (JSON.parse(fs.readFileSync(claudeJsonPath(), 'utf8')) as { additionalModelOptionsCache?: unknown })?.additionalModelOptionsCache; }
   catch { extra = undefined; }
-  return modelOptionsFrom(extra, currentModel());
+  return modelOptionsFrom(extra, currentModel(), fwLadder.models);
+}
+
+/* The framework's ladder (resolve-tier --list and --launch-model judgment), read in the background and
+   cached for five minutes so the menu never waits on a script; same rule as the AIOS App (aios-app#211). */
+let fwLadder: { models: ModelOption[]; at: number } = { models: [], at: 0 };
+let fwLadderAsking = false;
+function refreshFrameworkLadder(): void {
+  if (fwLadderAsking || Date.now() - fwLadder.at < 5 * 60_000) return;
+  const root = frameworkRoot();
+  const bash = resolveBash();
+  const hook = root ? ['hooks/pipeline/resolve-tier', 'hooks/resolve-tier'].map((r) => path.join(root, r)).find((f) => fs.existsSync(f)) : undefined;
+  if (!bash || !hook) { fwLadder = { models: [], at: Date.now() }; return; }
+  fwLadderAsking = true;
+  const run = (args: string[]) => new Promise<string | null>((res) =>
+    execFile(bash, [hook, ...args], { timeout: 8000, windowsHide: true }, (err, out) => res(err ? null : String(out))));
+  void (async () => {
+    const list = await run(['--list']);
+    const judgment = list === null ? null : await run(['--launch-model', 'judgment']);
+    fwLadder = { models: list === null ? [] : frameworkLadder(list, judgment), at: Date.now() };
+  })().catch(() => { fwLadder = { models: [], at: Date.now() }; }).finally(() => { fwLadderAsking = false; });
 }
 
 export const MODE_OPTIONS = ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'];

@@ -17,12 +17,14 @@ export const MODEL_LADDER = [
      not read index 0 (it recommends an alias, RECOMMENDED_SETUP_MODEL), so Fable at the top is a
      ranking, not a recommendation. Fable has no 1M variant in the catalog. The previous generation
      stays at the bottom so an operator pinned to it sees a name, not a raw id. */
-  { label: 'Fable 5.1', value: 'claude-fable-5-1' },
   { label: 'Opus 5.5 — 1M context', value: 'claude-opus-5-5[1m]' },
   { label: 'Opus 5.5', value: 'claude-opus-5-5' },
   { label: 'Sonnet 5.5 — 1M context', value: 'claude-sonnet-5-5[1m]' },
   { label: 'Sonnet 5.5', value: 'claude-sonnet-5-5' },
   { label: 'Haiku 5.5', value: 'claude-haiku-5-5' },
+  /* The current frontier model comes from the framework (core/modelLadder), as in the App (aios-app#211);
+     Fable 5.1 stays only as a previous generation. */
+  { label: 'Fable 5.1', value: 'claude-fable-5-1' },
   { label: 'Opus 5 — 1M context', value: 'claude-opus-5[1m]' },
   { label: 'Opus 5', value: 'claude-opus-5' },
   { label: 'Sonnet 5', value: 'claude-sonnet-5' },
@@ -46,8 +48,11 @@ export const CLEAR_MODEL: ModelOption = { label: 'Default (clear the override)',
  * set now if none of those carries it, so the picker can never hide a value set elsewhere. Then
  * Glass's clear option, last.
  */
-export function modelOptionsFrom(additionalModelOptionsCache: unknown, current: string): ModelOption[] {
-  const out: ModelOption[] = [...MODEL_LADDER];
+export function modelOptionsFrom(additionalModelOptionsCache: unknown, current: string, framework: readonly ModelOption[] = []): ModelOption[] {
+  /* The framework's current models first (resolve-tier, core/modelLadder), then the App's names for
+     what it does not list; with no framework answer, the App's list alone, as before. */
+  const out: ModelOption[] = [...framework];
+  for (const m of MODEL_LADDER) if (!out.some((o) => o.value === m.value)) out.push(m);
   const extra = Array.isArray(additionalModelOptionsCache) ? additionalModelOptionsCache : [];
   for (const o of extra) {
     const v = (o as { value?: unknown })?.value;

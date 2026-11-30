@@ -3,15 +3,33 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { modelOptionsFrom } from '../home/modelOptions';
+const MODEL_LADDER_SHA = '889354b5b6f2e214';   // core/modelLadder.ts, byte-identical with the AIOS App's
 
 const values = (o: { value: string }[]) => o.map((x) => x.value);
 
-test("the App's ladder, strongest first, then the clear option", () => {
+test("with no framework answer, the App's own list, strongest first, then the clear option", () => {
   assert.deepEqual(values(modelOptionsFrom(undefined, '')), [
-    'claude-fable-5-1', 'claude-opus-5-5[1m]', 'claude-opus-5-5', 'claude-sonnet-5-5[1m]', 'claude-sonnet-5-5',
-    'claude-haiku-5-5', 'claude-opus-5[1m]', 'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', '',
+    'claude-opus-5-5[1m]', 'claude-opus-5-5', 'claude-sonnet-5-5[1m]', 'claude-sonnet-5-5',
+    'claude-haiku-5-5', 'claude-fable-5-1', 'claude-opus-5[1m]', 'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', '',
   ]);
-  assert.equal(modelOptionsFrom(undefined, '')[1].label, 'Opus 5.5 — 1M context');
+  assert.equal(modelOptionsFrom(undefined, '')[0].label, 'Opus 5.5 — 1M context');
+});
+
+test('the framework\'s current models come first (resolve-tier, as in the App: aios-app#211), Fable 5.2 included', async () => {
+  const { frameworkLadder } = await import('../core/modelLadder');
+  const fs = await import('node:fs');
+  const fw = frameworkLadder(fs.readFileSync('src/test/fixtures/resolve-tier-list.v0.8.21.txt', 'utf8'), 'claude-opus-5-5[1m]');
+  const v = values(modelOptionsFrom(undefined, '', fw));
+  assert.deepEqual(v.slice(0, 5), ['claude-fable-5-2', 'claude-opus-5-5[1m]', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5']);
+  assert.equal(v.filter((x) => x === 'claude-opus-5-5[1m]').length, 1, 'a model the framework names is not listed twice');
+  assert.equal(v.at(-1), '', 'the clear option stays last');
+});
+
+test('core/modelLadder is the App\'s file, byte for byte (until the shared package carries it)', async () => {
+  const fs = await import('node:fs');
+  const crypto = await import('node:crypto');
+  const sha = crypto.createHash('sha256').update(fs.readFileSync('src/core/modelLadder.ts')).digest('hex').slice(0, 16);
+  assert.equal(sha, MODEL_LADDER_SHA, 'core/modelLadder.ts changed: make the same edit in the AIOS App and update MODEL_LADDER_SHA in both');
 });
 
 test('the extra models Claude Code caches for the account are added once, labelled as the App does', () => {
