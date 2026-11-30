@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { readPpidTable } from '../agents/ppidTable';
 import { findAgentTerminal, launchPrimary } from '../rituals/runner';
 import { listOperatorSessions } from '../agents/running';
 import { primaryName } from '../home/vault';
@@ -71,8 +72,10 @@ export async function closeAll(): Promise<void> {
   let agents: Awaited<ReturnType<typeof listOperatorSessions>> = [];
   try { agents = await listOperatorSessions(); } catch { /* best-effort */ }
   const resolved: { key: string; name: string; status: string; term: vscode.Terminal }[] = [];
+  /* One fresh table for every session (this captures and closes them): one scan, not one per session. */
+  const fresh = agents.length ? await readPpidTable() : new Map<number, number>();
   for (const a of agents) {
-    const term = await findAgentTerminal(a.name, a.pid);
+    const term = await findAgentTerminal(a.name, a.pid, 'act', fresh);
     if (term) resolved.push({ key: watchKey(a), name: a.name, status: a.status, term });
   }
   if (resolved.length === 0) {

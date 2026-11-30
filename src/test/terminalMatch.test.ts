@@ -37,9 +37,16 @@ test('only when the process table could not be read, and only to REVEAL, does an
 
 test("typing into or closing a session's terminal reads the process table fresh; only revealing uses the cache", () => {
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
-  assert.match(runner, /const ppidOf = purpose === 'act' \? await readPpidTable\(\) : await ppidTable\(pid \? \[pid\] : \[\]\);/);
+  assert.match(runner, /const ppidOf = purpose === 'act' \? \(freshTable \?\? await readPpidTable\(\)\) : await ppidTable\(pid \? \[pid\] : \[\]\);/);
   assert.match(runner, /matchTerminal\(refs, name, pid, ppidOf, purpose === 'reveal'\)/);
-  assert.match(runner, /purpose: 'act' \| 'reveal' = 'act'/, 'acting is the default');
+  assert.match(runner, /purpose: 'act' \| 'locate' \| 'reveal' = 'act'/, 'acting is the default');
+  /* The send loop's per-pass check types nothing ('locate': cached table, no name); "Close sessions"
+     acts on every session with ONE fresh read, never one per session. */
+  const ext = fs.readFileSync('src/extension.ts', 'utf8');
+  assert.equal([...ext.matchAll(/findAgentTerminal\([^)]*'locate'\)/g)].length, 1);
+  const closeAll = fs.readFileSync('src/tasks/closeAll.ts', 'utf8');
+  assert.match(closeAll, /const fresh = agents\.length \? await readPpidTable\(\) : new Map<number, number>\(\);/);
+  assert.match(closeAll, /findAgentTerminal\(a\.name, a\.pid, 'act', fresh\)/);
   /* Every caller that types or closes takes the default; only the two that only show pass 'reveal'. */
   const reveals = [...runner.matchAll(/findAgentTerminal\([^)]*'reveal'\)/g)].length;
   assert.equal(reveals, 2, 'nameHeld and revealAgentTerminal');

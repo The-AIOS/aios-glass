@@ -44,7 +44,7 @@ import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HO
   INBOX_CONTRACT, claimVerdict, canAdoptHold, parseClaim, shouldReleaseForSibling, shouldWriteDoc,
   TIMINGS, countDeliveries, verifyVerdict, decideAfterVerifyMiss, isDeliverable, maxAttemptsFor,
   triedBy, withTried, fulfillerId, processTreeRoot, type Surface } from './core/sendQueue';
-import { byteLength } from './core/busPayload';
+import { byteLength, needsPointer } from './core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
@@ -1165,7 +1165,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // deliver — but if the target's terminal isn't in THIS window, a sibling window may
       // hold it: report that distinctly so the caller can hand the request back instead of
       // condemning a message another window could have delivered.
-      if (!(await findAgentTerminal(name, decision.pid))) {
+      if (!(await findAgentTerminal(name, decision.pid, 'locate'))) {   // types nothing: the cached table (sendToSession reads fresh)
         log(`spawn-inbox: '${name}' is live but its terminal isn't in this window`);
         return 'no-terminal';
       }
@@ -1180,7 +1180,15 @@ export function activate(context: vscode.ExtensionContext): void {
         log(`spawn-inbox: send → '${name}' — no transcript to verify against, refusing to claim delivery: UNVERIFIED`);
         return 'undeliverable';
       }
-      if (!firstTypedAt) text = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
+      if (!firstTypedAt) {
+        /* The inline-or-pointer decision was made once (spillIfLong). A stamp that would push an
+           inline message past the limit is left off (and said): sendToSession would otherwise
+           re-spill it, typing a pointer while the needle looks for the long text. */
+        const stamped = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
+        const over = needsPointer(stamped) && !needsPointer(deliverText.text);
+        if (over) log(`spawn-inbox: send → '${name}' delivered without its queue-age stamp, which would take it past the inline limit`);
+        text = over ? deliverText.text : stamped;
+      }
       const needleFor = safeNeedle(text);
       /* `started`, not the per-attempt clock: a bound that moves with each retry would reset the
          count mid-flight, which is the same failure as a moving baseline. See countUserTurns-
