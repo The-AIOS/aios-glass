@@ -26,7 +26,7 @@ import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
 import { quoteFor, spawnOption, typedShellFor } from '../core/spawnShell';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
-import { ppidTable, readPpidTable, readJobTable, invalidatePpidTable } from '../agents/ppidTable';
+import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable } from '../agents/ppidTable';
 
 /**
  * The core "glass" mechanic: a click launches an existing AIOS command via
@@ -799,8 +799,8 @@ export async function disposeAgentTerminal(name: string, pid?: number): Promise<
   // its running process ("claude", then "zsh"), so a changed title there says nothing about the operator.
   const named = open.filter((o) => !!(o.term.creationOptions as { name?: string } | undefined)?.name);
   const renamed = renamedTabs(tabLedger, left, new Map(named.map((o) => [o.shellPid, o.term.name] as [number, string])));
-  const [ppidOf, jobs] = left.length ? await Promise.all([readPpidTable(), readJobTable()]) : [new Map<number, number>(), new Map()];
-  const plan = killPlan({ terminalHere: false, live, left, ppidOf, jobs, renamed });
+  const [ppidOf, ttys] = left.length ? await Promise.all([readPpidTable(), readTtyTable()]) : [new Map<number, number>(), new Map<number, string>()];
+  const plan = killPlan({ terminalHere: false, live, left, ppidOf, ttys, renamed });
   if (plan.do === 'spawn-kill') {
     runNew(`spawn-kill ${name}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });
     return { did: 'spawn-kill', closed: 0, busy: [] };

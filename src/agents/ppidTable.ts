@@ -73,20 +73,20 @@ export function readPpidTable(): Promise<Table> {
 }
 
 /**
- * POSIX: pid → { pgid, tpgid } for every process, read fresh, for the kill's "is this shell idle?"
- * (rituals/endedTabs runningIn). Windows has no job control: always empty. Unreadable: empty, and
- * the caller falls back to "any child is running".
+ * POSIX: pid → controlling terminal (`ttys020`, `pts/3`, `?`) for every process, read fresh, for the
+ * kill's "is this shell idle?" (rituals/endedTabs runningIn). Windows: always empty. Unreadable:
+ * empty, and the caller falls back to "any child is running".
  */
-export function readJobTable(): Promise<Map<number, { pgid: number; tpgid: number }>> {
+export function readTtyTable(): Promise<Map<number, string>> {
   return new Promise((resolve) => {
-    const out = new Map<number, { pgid: number; tpgid: number }>();
+    const out = new Map<number, string>();
     if (process.platform === 'win32') { resolve(out); return; }
     try {
-      execFile('ps', ['-axo', 'pid=,pgid=,tpgid='], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, txt) => {
+      execFile('ps', ['-axo', 'pid=,tty='], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, txt) => {
         if (!err && txt) {
           for (const line of String(txt).split('\n')) {
-            const m = line.trim().match(/^(\d+)\s+(-?\d+)\s+(-?\d+)$/);
-            if (m) out.set(Number(m[1]), { pgid: Number(m[2]), tpgid: Number(m[3]) });
+            const m = line.trim().match(/^(\d+)\s+(\S+)$/);
+            if (m) out.set(Number(m[1]), m[2]);
           }
         }
         resolve(out);

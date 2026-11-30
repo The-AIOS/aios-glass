@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { killPlan, killReport, noteTab, pruneLedger, tabsLeftBy, childrenOf, runningIn, renamedTabs, retitleTab, type TabLedger } from '../rituals/endedTabs';
 import { parsePpidTable } from '../rituals/terminalMatch';
-import { readJobTable } from '../agents/ppidTable';
+import { readTtyTable } from '../agents/ppidTable';
 
 // shells 100 and 200 are terminals; 300 runs under shell 200
 const TABLE = parsePpidTable(['  100 1', '  200 1', '  300 200'].join('\n'));
@@ -96,33 +96,31 @@ test('the log line says what happened, and never "closed" when nothing closed', 
     "kill 'w': no live session; left 1 open because what is running in it could not be read", 'it never claims something runs when it does not know');
 });
 
-/* Review of 0.5.18: zsh-async prompts (Pure, powerlevel10k's gitstatusd) keep a zpty worker under an
-   idle shell, in a process group of its own. "Has a child" read that as busy, so a kill for an ended
-   session left its terminal open. Tables as measured with an interactive zsh in a pty (App 0.18.0). */
-test('killPlan: an idle shell keeping a zpty worker is closed; one running a foreground command is not', () => {
-  const ppidOf = new Map([[7426, 7425], [7432, 7426], [8000, 7999], [8001, 8000], [8005, 8000]]);
-  const jobs = new Map([
-    [7426, { pgid: 7426, tpgid: 7426 }], [7432, { pgid: 7432, tpgid: 7432 }],                                      // idle + zpty worker
-    [8000, { pgid: 8000, tpgid: 8005 }], [8001, { pgid: 8001, tpgid: 8001 }], [8005, { pgid: 8005, tpgid: 8005 }], // running `sleep`
-  ]);
-  const plan = killPlan({ terminalHere: false, live: false, left: [7426, 8000], ppidOf, jobs });
-  assert.deepEqual(plan, { do: 'close-left', close: [7426], busy: [{ shellPid: 8000, running: [8005] }], renamed: [] });
-  const old = killPlan({ terminalHere: false, live: false, left: [7426], ppidOf });
-  assert.deepEqual(old, { do: 'close-left', close: [], busy: [{ shellPid: 7426, running: [7432] }], renamed: [] },
-    'control: without job facts (Windows) any child is running, as before');
+/* Review of 0.5.18: zsh-async prompts (Pure, anything built on zpty) keep a worker under an idle shell,
+   on a pty of its own. "Has a child" read that as busy, so a kill for an ended session left its
+   terminal open. A child counts only when it is on the shell's own terminal. Terminals as measured with
+   an interactive zsh in a pty (AIOS App 0.18.0): shell ttys020, its zpty worker ttys021; a command
+   substitution, a Ctrl-Z job and a & job all on ttys020. A first fix by foreground process group read
+   those three as idle; they stay busy here. */
+test('killPlan: an idle shell keeping a zpty worker is closed; one with a stopped or background job is not', () => {
+  const ppidOf = new Map([[100, 1], [101, 100], [200, 1], [201, 200], [205, 200], [206, 200]]);
+  const ttys = new Map([[100, 'ttys020'], [101, 'ttys021'], [200, 'ttys022'], [201, 'ttys023'], [205, 'ttys022'], [206, 'ttys022']]);
+  const plan = killPlan({ terminalHere: false, live: false, left: [100, 200], ppidOf, ttys });
+  assert.deepEqual(plan, { do: 'close-left', close: [100], busy: [{ shellPid: 200, running: [205, 206] }], renamed: [] });
+  assert.deepEqual(killPlan({ terminalHere: false, live: false, left: [100], ppidOf }),
+    { do: 'close-left', close: [], busy: [{ shellPid: 100, running: [101] }], renamed: [] },
+    'control: without terminals (Windows) any child is running, as before');
 });
 
-test('runningIn: a foreground group led by a grandchild is still running; no terminal falls back to children', () => {
-  const ppidOf = new Map([[300, 1], [301, 300], [310, 301], [400, 1], [401, 400]]);
-  const jobs = new Map([[300, { pgid: 300, tpgid: 310 }], [301, { pgid: 300, tpgid: 310 }], [310, { pgid: 310, tpgid: 310 }],
-    [400, { pgid: 400, tpgid: -1 }], [401, { pgid: 400, tpgid: -1 }]]);
-  assert.deepEqual(runningIn(300, ppidOf, jobs), [310]);
-  assert.deepEqual(runningIn(400, ppidOf, jobs), [401]);
+test('runningIn: a shell with no terminal keeps the child rule', () => {
+  const ppidOf = new Map([[400, 1], [401, 400]]);
+  assert.deepEqual(runningIn(400, ppidOf, new Map([[400, '?'], [401, '?']])), [401]);
+  assert.deepEqual(runningIn(400, ppidOf, new Map([[400, '??'], [401, 'ttys001']])), [401]);
 });
 
-test('readJobTable reads this machine\'s table (POSIX), and is empty on Windows', { skip: process.platform === 'win32' }, async () => {
+test('readTtyTable reads this machine\'s table (POSIX), and is empty on Windows', { skip: process.platform === 'win32' }, async () => {
   const { execFileSync } = await import('node:child_process');
-  const t = await readJobTable();
-  const own = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).trim());
-  assert.equal(t.get(process.pid)?.pgid, own, 'this process, with its own group');
+  const t = await readTtyTable();
+  const own = execFileSync('ps', ['-o', 'tty=', '-p', String(process.pid)], { encoding: 'utf8' }).trim();
+  assert.equal(t.get(process.pid), own, 'this process, with its terminal');
 });

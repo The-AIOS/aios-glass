@@ -74,7 +74,7 @@ test('every walk of the process tree reads it through agents/ppidTable; the kill
   assert.doesNotMatch(runner, /execFile\('powershell\.exe'/, 'no second Windows reader');
   assert.doesNotMatch(runner, /getPpidMap/, 'the local reader is gone');
   assert.match(runner, /const ppidOf = await ppidTable\(agents\.map\(\(a\) => a\.pid\)\);/, 'the feed lists the live sessions, so one it lacks is rescanned sooner');
-  assert.match(runner, /left\.length \? await Promise\.all\(\[readPpidTable\(\), readJobTable\(\)\]\)/, 'the busy-shell check before a close is never a cached read (the table and the job groups, both fresh)');
+  assert.match(runner, /left\.length \? await Promise\.all\(\[readPpidTable\(\), readTtyTable\(\)\]\)/, 'the busy-shell check before a close is never a cached read (the table and the terminals, both fresh)');
   assert.match(runner, /t\.dispose\(\); invalidatePpidTable\(\);/, 'a kill invalidates');
   assert.match(runner, /const prune = \(\): void => \{ invalidatePpidTable\(\);/, 'a terminal close invalidates');
 });
