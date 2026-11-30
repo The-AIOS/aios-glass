@@ -647,7 +647,7 @@ test('PROTOCOL: Ask AIOS names sessions with byte-identical code in both surface
 /* The dialect and quoting of every line typed into a terminal (aios-glass#58). The App quotes its
    bus lines through the same file (aios-app#254, pinned there with the same sha), so both surfaces
    type the same thing into PowerShell. An edit on one side alone goes red on both. */
-const SPAWN_SHELL_SHA = 'd8609f769fb201b1';
+const SPAWN_SHELL_SHA = '751265450a1e04f6';   // aios-glass#62: typedShellFor reads the terminal's shell; splitsAsNativeArg
 test('PROTOCOL: lines typed into a terminal are quoted by byte-identical code in both surfaces', () => {
   const src = fs.readFileSync('src/core/spawnShell.ts', 'utf8');
   assert.equal(crypto.createHash('sha256').update(src).digest('hex').slice(0, 16), SPAWN_SHELL_SHA,

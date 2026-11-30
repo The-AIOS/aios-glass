@@ -161,7 +161,7 @@
   "Copy name": "Copiar nombre",
   "Create a task from what you typed": "Crear una tarea con lo que escribiste",
   "Declared": "Declarado",
-  "Default model — writes ~/.claude/settings.json": "Modelo predeterminado — escribe ~/.claude/settings.json",
+  "Default model — writes {file}": "Modelo predeterminado — escribe {file}",
   "Enhanced": "Mejorados",
   "Explorer": "Explorador",
   "Explorer icons": "Iconos del explorador",
