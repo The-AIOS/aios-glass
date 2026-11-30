@@ -28,6 +28,8 @@ The publish is automated by [`.github/workflows/publish.yml`](.github/workflows/
 
    **How it works.** The publish job has `id-token: write`. At publish time GitHub gives it a short-lived OIDC identity token naming the repository, the workflow and the environment; `ovsx publish --trusted-publishing` sends it to Open VSX, which checks it against this trusted publisher and returns a publishing token that expires within minutes. No token is stored anywhere: nothing to leak, rotate or re-enter.
 
+   **Two jobs.** The workflow builds in one job and publishes in another. The **build** job runs everything that brings third-party code (`npm ci`, the compile, `vsce` from the committed lockfile in `tools/vsce`) with a read-only token, no identity and no credential left behind, and passes on the `.vsix` and its SHA-256. The **publish** job, in `release`, installs nothing of the extension: it checks the `.vsix` against that SHA-256, installs `ovsx` from the committed lockfile in `tools/ovsx` with no install scripts, and publishes. To move either tool to a newer version, change its `tools/*/package.json` and regenerate the lockfile with `npm install --package-lock-only --ignore-scripts` in that folder; the workflow test pins both.
+
    **Why an environment.** Anyone with write access can push a branch and run a workflow on it. The `release` environment admits the publish job only when it runs from `main` or a `v*` tag, and only after the owner approves the run; with the environment pinned in the trusted publisher, that is the only job Open VSX will issue a token to.
 
 That's it — never repeated.
