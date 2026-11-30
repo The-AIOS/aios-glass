@@ -11,6 +11,15 @@ import * as path from 'path';
  */
 export const claudeConfigDir = (): string => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 
+/**
+ * The same folder as text an agent or the operator reads, in docs Glass writes (the spawn-inbox
+ * README) and labels it shows: `~/.claude` when unset, else the folder CLAUDE_CONFIG_DIR names, in
+ * forward slashes. A doc naming ~/.claude under the variable sent an agent to the wrong registry
+ * (aios-glass#62).
+ */
+export const claudeDirForDocs = (env: Record<string, string | undefined> = process.env): string =>
+  env.CLAUDE_CONFIG_DIR ? env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').replace(/\/+$/, '') : '~/.claude';
+
 /** ~/.claude.json, or $CLAUDE_CONFIG_DIR/.claude.json when that is set (Claude Code's own rule). */
 export const claudeJsonPath = (): string =>
   process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(os.homedir(), '.claude.json');

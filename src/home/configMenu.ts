@@ -23,6 +23,7 @@ import { launchClaude, launchInSession, launchAccountSwap } from '../rituals/run
 import { HomeViewProvider } from './homePanel';
 import { t } from '../i18n';
 import { getClaudeLanguage, setClaudeLanguage } from './config';
+import { claudeDirForDocs } from '../agents/claudeDir';
 
 /* Claude's language, as its own choice (App parity, 0.17.0): "the language you write in" (no value) or one language. */
 const CLAUDE_LANGS: ReadonlyArray<{ value: string | null; label: string }> = [
@@ -243,7 +244,7 @@ export async function openConfigMenu(): Promise<void> {
     case 'model': {
       const m = await vscode.window.showQuickPick(
         modelOptions().map((o) => ({ label: o.label, value: o.value })),
-        { title: t('Default model — writes ~/.claude/settings.json') }
+        { title: t('Default model — writes {file}').replace('{file}', `${claudeDirForDocs()}/settings.json`) }   // CLAUDE_CONFIG_DIR moves it (aios-glass#62)
       );
       if (m) await setGlobalModel(m.value);
       return;

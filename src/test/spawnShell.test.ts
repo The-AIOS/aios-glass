@@ -143,16 +143,18 @@ test('bound by a real PowerShell, when one and a framework are at hand: Glass\'s
 
 test('wiring: every line the runner types is in the terminal\'s dialect', () => {
   const runner = read('src', 'rituals', 'runner.ts');
-  assert.match(runner, /const TYPED_SHELL = typedShellFor\(process\.platform\);/);
-  assert.match(runner, /function shellQuote\(s: string\): string \{\s*return quoteFor\(s, TYPED_SHELL\);\s*\}/);
+  /* aios-glass#62: the terminal's own shell (the editor's default profile) decides, read per line. */
+  assert.match(runner, /function typedShell\(\): TypedShell \{\s*return typedShellFor\(process\.platform, vscode\.env\.shell\);\s*\}/);
+  assert.match(runner, /function shellQuote\(s: string\): string \{\s*return quoteFor\(s, typedShell\(\)\);\s*\}/);
+  assert.doesNotMatch(code(runner), /typedShellFor\(process\.platform\)/, 'no line is spelled by the platform alone');
   const fn = runner.slice(runner.indexOf('export async function launchSpawn('), runner.indexOf('export async function launchCommandInNewSession('));
   assert.doesNotMatch(code(fn), /--(model|effort|advisor|add-dir|inherit-model|tier)\b/, 'no GNU flag is spelled in launchSpawn');
-  assert.match(fn, /spawnOption\('effort', TYPED_SHELL\)/);
-  assert.match(fn, /spawnOption\('advisor', TYPED_SHELL\)/);
-  assert.match(fn, /readRc\), TYPED_SHELL\);/, 'the model flag is spelled for the terminal');
+  assert.match(fn, /spawnOption\('effort', typedShell\(\)\)/);
+  assert.match(fn, /spawnOption\('advisor', typedShell\(\)\)/);
+  assert.match(fn, /readRc, vscode\.env\.shell\), typedShell\(\)\);/, 'the model flag is spelled for the terminal');
   assert.match(fn, /runNew\(`spawn \$\{flag\}\$\{shellQuote\(name\)\}\$\{inlineTask \? ` \$\{shellQuote\(inlineTask\)\}` : ''\}`/);
-  assert.match(runner, /resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, TYPED_SHELL\)/);
-  assert.match(runner, /healthHelpCmd\(claudeBin\(\), file, prompt, TYPED_SHELL\)/);
+  assert.match(runner, /resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, typedShell\(\)\)/);
+  assert.match(runner, /healthHelpCmd\(claudeBin\(\), file, prompt, typedShell\(\)\)/);
   assert.doesNotMatch(code(runner), /'\\\\''/, 'no POSIX-only quoting left in the runner');
   const caps = read('src', 'bus', 'wrapperCaps.ts');
   assert.doesNotMatch(code(caps), /'-AddDir|'--add-dir|'-InheritModel|'--inherit-model|`-AddDir|`--add-dir/, 'wrapperCaps spells its flags through spawnOption');
