@@ -14,6 +14,7 @@ import { quoteFor, splitsAsNativeArg, typedShellFor } from '../core/spawnShell';
 import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
 import { askCmd } from '../bus/launchCmd';
 import { claudeDirForDocs } from '../agents/claudeDir';
+import { glassTerminalShell, shellProgram } from '../core/terminalShell';
 
 const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
 
@@ -62,6 +63,33 @@ test('the Ask AIOS line and the README paths', () => {
   assert.doesNotMatch(readme, /~\/\.claude\/(sessions|projects)/, 'the README names the folder Claude Code really uses');
   assert.equal((readme.match(/\$\{cc\}\/(sessions|projects)/g) || []).length, 3);
   assert.match(fs.readFileSync('src/home/configMenu.ts', 'utf8'), /t\('Default model — writes \{file\}'\)\.replace\('\{file\}', `\$\{claudeDirForDocs\(\)\}\/settings\.json`\)/);
+});
+
+test('a Command Prompt default opens Windows PowerShell, and the line is spelled for it (the review\'s case)', () => {
+  const env = { SystemRoot: 'C:\\Windows' };
+  const none = () => false;
+  const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  assert.deepEqual(glassTerminalShell('win32', 'C:\\Windows\\System32\\cmd.exe', env, none), { shellPath: ps, pinned: ps, dialect: 'powershell' });
+  for (const odd of [undefined, '', 'C:\\tools\\nu.exe', 'C:\\Windows\\System32\\wsl.exe']) {
+    assert.deepEqual(glassTerminalShell('win32', odd, env, none), { shellPath: ps, pinned: ps, dialect: 'powershell' }, String(odd));
+  }
+  /* A default Glass can speak is kept (the profile keeps its own arguments), and named the dialect. */
+  assert.deepEqual(glassTerminalShell('win32', GIT_BASH, env, none), { shellPath: GIT_BASH, dialect: 'posix' });
+  const pwsh7 = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+  assert.deepEqual(glassTerminalShell('win32', pwsh7, env, none), { shellPath: pwsh7, dialect: 'powershell' });
+  /* macOS and Linux: a shell outside bash/sh/zsh/dash (fish, nu, pwsh) is replaced by zsh, else bash. */
+  assert.deepEqual(glassTerminalShell('darwin', '/bin/zsh', {}, none), { shellPath: '/bin/zsh', dialect: 'posix' });
+  assert.deepEqual(glassTerminalShell('darwin', '/opt/homebrew/bin/fish', {}, (p) => p === '/bin/zsh'), { shellPath: '/bin/zsh', pinned: '/bin/zsh', dialect: 'posix' });
+  assert.deepEqual(glassTerminalShell('linux', '/usr/bin/pwsh', {}, (p) => p === '/bin/bash'), { shellPath: '/bin/bash', pinned: '/bin/bash', dialect: 'posix' });
+  assert.equal(shellProgram('C:\\Program Files\\Git\\bin\\BASH.EXE'), 'bash');
+  /* Wiring: every terminal Glass types into is opened with that decision, and the dialect is its. */
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  assert.match(runner, /function newTerminal\(style\?: TermStyle\): vscode\.Terminal \{[\s\S]*?const sh = glassShell\(\);\n\s*return vscode\.window\.createTerminal\(\{\n\s*name: style\?\.name \|\| TERM_NAME,\n\s*shellPath: sh\.pinned,/);
+  assert.match(runner, /return glassTerminalShell\(process\.platform, vscode\.env\.shell, process\.env, fs\.existsSync\);/);
+  assert.equal((runner.match(/vscode\.window\.createTerminal\(/g) || []).length, 1, 'newTerminal is the only terminal the runner opens');
+  /* A Windows terminal Glass did not open is never typed a shell line: a Glass terminal opens instead. */
+  assert.match(runner, /if \(!target\.isNew && process\.platform === 'win32' && !isGlassTerminal\(target\.terminal\)\) \{[\s\S]*?target = \{ terminal: newTerminal\(style\), isNew: true \};/);
+  assert.match(runner, /return o\?\.env\?\.AIOS_GLASS_TERM === '1';/);
 });
 
 /* ── LIVE: the lines bound by real shells ─────────────────────────────────────────────────────── */
