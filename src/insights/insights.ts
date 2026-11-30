@@ -3,6 +3,7 @@ import { nudgeShort } from '../core/nudgeCommand';
 import { asksToPlan } from '../core/dayPlanned';
 import * as path from 'path';
 import { vaultRoot } from '../home/vault';
+import { isDayClosed } from './dayClosed';
 
 /** A recent thing Claude noticed/learned — for the "What Claude's learned" card. */
 export interface Learning { title: string; date: string; source: string; file: string; line: number; }
@@ -188,7 +189,7 @@ export function nudgeState(hour: number, weekday: number, runningCount: number):
   if (!isToday) return plan;
   let md = '';
   try { md = fs.readFileSync(note as string, 'utf8'); } catch { return null; }
-  const isClosed = /close[\s-]?of[\s-]?day|^#{1,4}.*\bclose\b.*\bday\b/im.test(md);
+  const isClosed = isDayClosed(md);
   /* A note that exists is not a planned day: a session block, a close-day or harvested post-its
      each create it. core/asksToPlan decides, the same rule as the App's. */
   if (asksToPlan(md, hour, isClosed)) return plan;
