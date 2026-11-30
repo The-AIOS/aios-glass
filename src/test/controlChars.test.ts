@@ -60,3 +60,20 @@ test('"Go with agents" stamps only the lines that launched; a bus spawn refused 
   const files = fs.readFileSync('src/files/filesView.ts', 'utf8');
   assert.match(files, /if \(hasControlChar\(msg\.path\)\) \{[^\n]*return; \}[^\n]*\n\s*const t = vscode\.window\.activeTerminal;/, 'a path holding a control character is never typed');
 });
+
+/* aios-security's re-review: the guard itself must be run by a test, not only its call sites. */
+test('refuseTyping (the check behind untypable) refuses every C0 and C1 character and DEL, and says so', async () => {
+  const { refuseTyping } = await import('../core/typeGuard');
+  const said: string[] = [];
+  const say = (line: string, notice: string) => { said.push(line); said.push(notice); };
+  for (let c = 0; c <= 0x9f; c++) {
+    if (c > 0x1f && c < 0x7f) continue;
+    assert.equal(refuseTyping(`spawn 'w${String.fromCharCode(c)}z'`, 'the command line', say), true, `U+${c.toString(16).padStart(4, '0')}`);
+  }
+  assert.equal(said.length, 2 * (32 + 33), 'every refusal is logged and shown');
+  said.length = 0;
+  for (const ok of ["spawn 'good-agent' 'don’t'", '/aios:today', "claude --name 'O''Brien'"]) assert.equal(refuseTyping(ok, 'x', say), false, ok);
+  assert.deepEqual(said, [], 'a clean line is typed, and nothing is said');
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  assert.match(runner, /const untypable = \(text: string, what: string\): boolean =>\s*refuseTyping\(text, what, /, 'untypable is only refuseTyping with the log and the notice');
+});

@@ -1,4 +1,5 @@
 import { ResumeIndex } from '../agents/resumeIndex';
+import { refuseTyping } from '../core/typeGuard';
 import { resolveBash } from '../home/resolveBash';
 import { accountsChanged } from '../home/config';
 import * as vscode from 'vscode';
@@ -145,12 +146,8 @@ async function pickTarget(style?: TermStyle): Promise<{ terminal: vscode.Termina
  * the line editor acts on it as a key, whatever the quoting, so a value read from a note, the
  * registry or USER.md could otherwise end the line and start another. Refused, logged and shown.
  */
-function untypable(text: string, what: string): boolean {
-  if (!hasControlChar(text)) return false;
-  log(`${what}: REFUSED, it holds a control character and is never typed into a terminal`);
-  void vscode.window.showErrorMessage(`AIOS Glass: ${what} was not run: it holds a control character, which is never typed into a terminal.`);
-  return true;
-}
+const untypable = (text: string, what: string): boolean =>
+  refuseTyping(text, what, (line, notice) => { log(line); void vscode.window.showErrorMessage(notice); });
 
 /** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
 const WORKER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;   // never a leading '-': the wrapper refuses it, and a shell reads it as an option
