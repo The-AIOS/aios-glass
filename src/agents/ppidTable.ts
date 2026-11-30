@@ -71,3 +71,26 @@ export function readPpidTable(): Promise<Table> {
     } catch { resolve(none); }
   });
 }
+
+/**
+ * POSIX: pid → { pgid, tpgid } for every process, read fresh, for the kill's "is this shell idle?"
+ * (rituals/endedTabs runningIn). Windows has no job control: always empty. Unreadable: empty, and
+ * the caller falls back to "any child is running".
+ */
+export function readJobTable(): Promise<Map<number, { pgid: number; tpgid: number }>> {
+  return new Promise((resolve) => {
+    const out = new Map<number, { pgid: number; tpgid: number }>();
+    if (process.platform === 'win32') { resolve(out); return; }
+    try {
+      execFile('ps', ['-axo', 'pid=,pgid=,tpgid='], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, txt) => {
+        if (!err && txt) {
+          for (const line of String(txt).split('\n')) {
+            const m = line.trim().match(/^(\d+)\s+(-?\d+)\s+(-?\d+)$/);
+            if (m) out.set(Number(m[1]), { pgid: Number(m[2]), tpgid: Number(m[3]) });
+          }
+        }
+        resolve(out);
+      });
+    } catch { resolve(out); }
+  });
+}

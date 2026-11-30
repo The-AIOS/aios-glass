@@ -95,6 +95,27 @@ export interface KillFacts {
   ppidOf: ReadonlyMap<number, number>;
   /** Of `left`, the terminals whose title is no longer the one noted (renamedTabs). */
   renamed?: readonly number[];
+  /** POSIX only: pid → its process group and its terminal's foreground group (readJobTable). Empty
+   *  on Windows, or when it could not be read: then any child of the shell counts as running. */
+  jobs?: ReadonlyMap<number, Job>;
+}
+
+/** A process's group and the foreground group of its terminal (≤ 0: no terminal). */
+export interface Job { pgid: number; tpgid: number; }
+
+/**
+ * What is running in a terminal's shell: [] when it is idle at its prompt. A shell can keep a child
+ * while idle (zsh-async prompts such as Pure, powerlevel10k's gitstatusd: a zpty worker in a process
+ * group of its own), so on POSIX what decides is who holds the terminal: the shell is idle when its
+ * terminal's foreground group is its own group, and what runs is the foreground group. Same rule as
+ * the AIOS App's busy check. Without job facts for the shell (Windows), any direct child is running.
+ */
+export function runningIn(shellPid: number, ppidOf: ReadonlyMap<number, number>, jobs: ReadonlyMap<number, Job> = new Map()): number[] {
+  const sh = jobs.get(shellPid);
+  if (!sh || sh.tpgid <= 0) return childrenOf(shellPid, ppidOf);
+  if (sh.tpgid === sh.pgid) return [];
+  const fg = childrenOf(shellPid, ppidOf).filter((c) => jobs.get(c)?.pgid === sh.tpgid);
+  return fg.length ? fg : [sh.tpgid];
 }
 
 /** Of `left`, the terminals whose current title differs from the title noted for the session. */
@@ -129,7 +150,7 @@ export function killPlan(f: KillFacts): KillPlan {
   const renamed = new Set(f.renamed ?? []);
   for (const shellPid of f.left) {
     if (renamed.has(shellPid)) continue;
-    const running = childrenOf(shellPid, f.ppidOf);
+    const running = runningIn(shellPid, f.ppidOf, f.jobs);
     if (f.ppidOf.size > 0 && running.length === 0) close.push(shellPid); else busy.push({ shellPid, running });
   }
   return { do: 'close-left', close, busy, renamed: f.left.filter((p) => renamed.has(p)) };

@@ -2,8 +2,9 @@
    which session each terminal last held — never by a name (The-AIOS/aios-glass#40). */
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { killPlan, killReport, noteTab, pruneLedger, tabsLeftBy, childrenOf, renamedTabs, retitleTab, type TabLedger } from '../rituals/endedTabs';
+import { killPlan, killReport, noteTab, pruneLedger, tabsLeftBy, childrenOf, runningIn, renamedTabs, retitleTab, type TabLedger } from '../rituals/endedTabs';
 import { parsePpidTable } from '../rituals/terminalMatch';
+import { readJobTable } from '../agents/ppidTable';
 
 // shells 100 and 200 are terminals; 300 runs under shell 200
 const TABLE = parsePpidTable(['  100 1', '  200 1', '  300 200'].join('\n'));
@@ -93,4 +94,35 @@ test('the log line says what happened, and never "closed" when nothing closed', 
   assert.match(killReport('w', { did: 'spawn-kill', closed: 0, busy: [] }), /ran spawn-kill/);
   assert.equal(killReport('w', { did: 'closed-left', closed: 0, busy: [{ shellPid: 100, running: [] }] }),
     "kill 'w': no live session; left 1 open because what is running in it could not be read", 'it never claims something runs when it does not know');
+});
+
+/* Review of 0.5.18: zsh-async prompts (Pure, powerlevel10k's gitstatusd) keep a zpty worker under an
+   idle shell, in a process group of its own. "Has a child" read that as busy, so a kill for an ended
+   session left its terminal open. Tables as measured with an interactive zsh in a pty (App 0.18.0). */
+test('killPlan: an idle shell keeping a zpty worker is closed; one running a foreground command is not', () => {
+  const ppidOf = new Map([[7426, 7425], [7432, 7426], [8000, 7999], [8001, 8000], [8005, 8000]]);
+  const jobs = new Map([
+    [7426, { pgid: 7426, tpgid: 7426 }], [7432, { pgid: 7432, tpgid: 7432 }],                                      // idle + zpty worker
+    [8000, { pgid: 8000, tpgid: 8005 }], [8001, { pgid: 8001, tpgid: 8001 }], [8005, { pgid: 8005, tpgid: 8005 }], // running `sleep`
+  ]);
+  const plan = killPlan({ terminalHere: false, live: false, left: [7426, 8000], ppidOf, jobs });
+  assert.deepEqual(plan, { do: 'close-left', close: [7426], busy: [{ shellPid: 8000, running: [8005] }], renamed: [] });
+  const old = killPlan({ terminalHere: false, live: false, left: [7426], ppidOf });
+  assert.deepEqual(old, { do: 'close-left', close: [], busy: [{ shellPid: 7426, running: [7432] }], renamed: [] },
+    'control: without job facts (Windows) any child is running, as before');
+});
+
+test('runningIn: a foreground group led by a grandchild is still running; no terminal falls back to children', () => {
+  const ppidOf = new Map([[300, 1], [301, 300], [310, 301], [400, 1], [401, 400]]);
+  const jobs = new Map([[300, { pgid: 300, tpgid: 310 }], [301, { pgid: 300, tpgid: 310 }], [310, { pgid: 310, tpgid: 310 }],
+    [400, { pgid: 400, tpgid: -1 }], [401, { pgid: 400, tpgid: -1 }]]);
+  assert.deepEqual(runningIn(300, ppidOf, jobs), [310]);
+  assert.deepEqual(runningIn(400, ppidOf, jobs), [401]);
+});
+
+test('readJobTable reads this machine\'s table (POSIX), and is empty on Windows', { skip: process.platform === 'win32' }, async () => {
+  const { execFileSync } = await import('node:child_process');
+  const t = await readJobTable();
+  const own = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).trim());
+  assert.equal(t.get(process.pid)?.pgid, own, 'this process, with its own group');
 });
