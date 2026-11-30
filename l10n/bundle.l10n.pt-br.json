@@ -324,5 +324,6 @@
   "No, keep it": "Não, manter",
   "AIOS Glass: there is no note for today yet. Planning your day writes it.": "AIOS Glass: ainda não há nota de hoje. Ela é escrita ao planejar o seu dia.",
   "AIOS Glass: there is no note for that day.": "AIOS Glass: esse dia não tem nota.",
-  "Plan your day": "Planejar meu dia"
+  "Plan your day": "Planejar meu dia",
+  "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "terminou; o terminal ficou aberto (pode haver algo rodando nele, ou ele foi renomeado). Veja o log do AIOS Glass."
 }
