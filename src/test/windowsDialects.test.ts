@@ -10,11 +10,11 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { quoteFor, splitsAsNativeArg, typedShellFor } from '../core/spawnShell';
+import { quoteFor, splitsAsNativeArg, typedShellFor, isWslLauncher } from '../core/spawnShell';
 import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
 import { askCmd } from '../bus/launchCmd';
 import { claudeDirForDocs } from '../agents/claudeDir';
-import { glassTerminalShell, pathInsertion, shellProgram } from '../core/terminalShell';
+import { glassTerminalShell, pathInsertion, shellProgram, recordedDialect, DIALECT_ENV } from '../core/terminalShell';
 
 const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
 
@@ -25,14 +25,28 @@ test('a Windows terminal whose shell is Git Bash speaks POSIX; PowerShell and an
   for (const ps of [undefined, '', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:\\Windows\\System32\\cmd.exe']) {
     assert.equal(typedShellFor('win32', ps), 'powershell', String(ps));
   }
+  /* From the review: git-bash.exe is Git Bash; WSL's launchers start Linux, so they are not a POSIX shell Glass types for. */
+  assert.equal(typedShellFor('win32', 'C:\\Program Files\\Git\\git-bash.exe'), 'posix');
+  for (const wsl of ['C:\\Windows\\System32\\bash.exe', 'C:/WINDOWS/system32/BASH.EXE', 'C:\\Windows\\System32\\wsl.exe', 'wsl']) {
+    assert.equal(isWslLauncher(wsl), true, wsl);
+    assert.equal(typedShellFor('win32', wsl), 'powershell', `${wsl}: never typed POSIX for`);
+  }
+  assert.equal(isWslLauncher(GIT_BASH), false);
   for (const sh of [undefined, '/bin/zsh', '/bin/bash', 'pwsh']) assert.equal(typedShellFor('darwin', sh), 'posix', `darwin ${sh}`);
   assert.equal(typedShellFor('linux'), 'posix');
 });
 
-test('PowerShell would split a word holding a double quote, or ending in a backslash; POSIX never', () => {
+test('PowerShell would split a word holding a double quote, or ending in a backslash; POSIX never, except Git Bash into a .cmd on Windows', () => {
   for (const s of ['say "hi"', '"', 'C:\\run dir\\']) assert.equal(splitsAsNativeArg(s, 'powershell'), true, s);
   for (const s of ['don\'t', 'don’t', '“quoted”', 'C:\\run dir\\file.md', '']) assert.equal(splitsAsNativeArg(s, 'powershell'), false, s);
   for (const s of ['say "hi"', 'C:\\run dir\\']) assert.equal(splitsAsNativeArg(s, 'posix'), false, s);
+  /* Git Bash on Windows (from the review): when `claude` is npm's claude.cmd, cmd.exe reads the line MSYS builds, where
+     `\"` is not an escape and `%VAR%` expands, so a word holding any cmd metacharacter goes by file. */
+  for (const s of ['say "hi"', 'a & b', '100%', '%USERPROFILE%', 'a | b', 'a < b', 'a > b', 'a ^ b', 'wow!']) {
+    assert.equal(splitsAsNativeArg(s, 'posix', 'win32'), true, s);
+    assert.equal(splitsAsNativeArg(s, 'posix', 'darwin'), false, `${s} on macOS`);
+  }
+  for (const s of ['don\'t stop', 'it’s late', 'C:\\run dir\\file.md', '']) assert.equal(splitsAsNativeArg(s, 'posix', 'win32'), false, s);
 });
 
 test('the wrapper is looked for where the terminal\'s shell keeps it: Git Bash reads ~/.bashrc, PowerShell its profiles', () => {
@@ -54,7 +68,7 @@ test('the Ask AIOS line and the README paths', () => {
   assert.match(askCmd('claude', 'ask-x', 'Read /r/aios-ask-task-x.md and follow the instructions inside.', '/r/aios-ask-task-x.md', 'posix'), /^claude --add-dir '\/r' --name 'ask-x' 'Read /);
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
   assert.match(runner, /run it: \\u201c\$\{t\}\\u201d\. /, 'the intent sits in typographic quotes, never ASCII ones');
-  assert.match(runner, /if \(hasControlChar\(prompt\) \|\| splitsAsNativeArg\(prompt, shell\)\) \{\n\s*try \{ taskFile = writeHandoffFile\(`aios-ask-task-\$\{name\}\.md`, prompt\);/);
+  assert.match(runner, /if \(hasControlChar\(prompt\) \|\| splitsAsNativeArg\(prompt, shell, process\.platform\)\) \{\n\s*try \{ taskFile = writeHandoffFile\(`aios-ask-task-\$\{name\}\.md`, prompt\);/);
   assert.equal(claudeDirForDocs({}), '~/.claude');
   assert.equal(claudeDirForDocs({ CLAUDE_CONFIG_DIR: 'C:\\Users\\op\\claude-b\\' }), 'C:/Users/op/claude-b');
   assert.equal(claudeDirForDocs({ CLAUDE_CONFIG_DIR: '/home/op/.claude-b' }), '/home/op/.claude-b');
@@ -70,7 +84,7 @@ test('a Command Prompt default opens Windows PowerShell, and the line is spelled
   const none = () => false;
   const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   assert.deepEqual(glassTerminalShell('win32', 'C:\\Windows\\System32\\cmd.exe', env, none), { shellPath: ps, pinned: ps, dialect: 'powershell' });
-  for (const odd of [undefined, '', 'C:\\tools\\nu.exe', 'C:\\Windows\\System32\\wsl.exe']) {
+  for (const odd of [undefined, '', 'C:\\tools\\nu.exe', 'C:\\Windows\\System32\\wsl.exe', 'C:\\Windows\\System32\\bash.exe']) {   // WSL's bash.exe is not Git Bash (review)
     assert.deepEqual(glassTerminalShell('win32', odd, env, none), { shellPath: ps, pinned: ps, dialect: 'powershell' }, String(odd));
   }
   /* A default Glass can speak is kept (the profile keeps its own arguments), and named the dialect. */
@@ -87,9 +101,19 @@ test('a Command Prompt default opens Windows PowerShell, and the line is spelled
   assert.match(runner, /function newTerminal\(style\?: TermStyle\): vscode\.Terminal \{[\s\S]*?const sh = glassShell\(\);\n\s*return vscode\.window\.createTerminal\(\{\n\s*name: style\?\.name \|\| TERM_NAME,\n\s*shellPath: sh\.pinned,/);
   assert.match(runner, /return glassTerminalShell\(process\.platform, vscode\.env\.shell, process\.env, fs\.existsSync\);/);
   assert.equal((runner.match(/vscode\.window\.createTerminal\(/g) || []).length, 1, 'newTerminal is the only terminal the runner opens');
-  /* A Windows terminal Glass did not open is never typed a shell line: a Glass terminal opens instead. */
-  assert.match(runner, /if \(!target\.isNew && process\.platform === 'win32' && !isGlassTerminal\(target\.terminal\)\) \{[\s\S]*?target = \{ terminal: newTerminal\(style\), isNew: true \};/);
-  assert.match(runner, /return o\?\.env\?\.AIOS_GLASS_TERM === '1';/);
+  /* A terminal whose dialect Glass did not record (one it did not open) is never typed a shell line: a Glass terminal
+     opens instead. The line is spelled for the terminal's RECORDED dialect, not today's default (from the review). */
+  assert.match(runner, /if \(!target\.isNew && terminalDialect\(target\.terminal\) === undefined\) \{[\s\S]*?target = \{ terminal: newTerminal\(style\), isNew: true \};/);
+  assert.match(runner, /const d = recordedDialect\(\(term\.creationOptions as vscode\.TerminalOptions\)\?\.env \?\? undefined\);\n\s*return d \?\? \(process\.platform === 'win32' \? undefined : 'posix'\);/);
+  assert.match(runner, /const dialect = terminalDialect\(target\.terminal\) \?\? typedShell\(\);/);
+  assert.match(runner, /const line = `\$\{claudeBin\(\)\} \$\{nameArg\}\$\{quoteFor\(slash, dialect\)\}`;/);
+  assert.match(runner, /AIOS_GLASS_TERM: '1',\n\s*\[DIALECT_ENV\]: sh\.dialect,/, 'newTerminal records the dialect of the shell it opens');
+  assert.equal(DIALECT_ENV, 'AIOS_GLASS_DIALECT');
+  assert.equal(recordedDialect({ AIOS_GLASS_DIALECT: 'posix' }), 'posix');
+  assert.equal(recordedDialect({ AIOS_GLASS_DIALECT: 'powershell' }), 'powershell');
+  for (const env of [undefined, {}, { AIOS_GLASS_TERM: '1' }, { AIOS_GLASS_DIALECT: 'cmd' }, { AIOS_GLASS_DIALECT: null }]) {
+    assert.equal(recordedDialect(env as Record<string, string | null | undefined> | undefined), undefined, JSON.stringify(env));
+  }
 });
 
 test('insert path: on Windows only into a terminal Glass opened, quoted for its shell; elsewhere POSIX as before (the review\'s low)', () => {
@@ -101,7 +125,16 @@ test('insert path: on Windows only into a terminal Glass opened, quoted for its 
   assert.deepEqual(pathInsertion('darwin', false, 'posix', '/Users/op/notes/a.md'), { text: '/Users/op/notes/a.md ' }, 'a plain path bare, as before');
   assert.deepEqual(pathInsertion('darwin', false, 'posix', '/Users/op/a b.md'), { text: "'/Users/op/a b.md' " });
   const view = fs.readFileSync('src/files/filesView.ts', 'utf8');
-  assert.match(view, /const ins = pathInsertion\(process\.platform, glassTerm, glassTerminalShell\(process\.platform, vscode\.env\.shell, process\.env, fs\.existsSync\)\.dialect, msg\.path\);/);
+  /* The dialect is the one Glass recorded for THIS terminal, never today's default (from the review). */
+  assert.match(view, /const dialect = recordedDialect\(\(t\.creationOptions as vscode\.TerminalOptions\)\?\.env \?\? undefined\);\n\s*const ins = pathInsertion\(process\.platform, dialect !== undefined, dialect \?\? 'posix', msg\.path\);/);
+  assert.doesNotMatch(view, /vscode\.env\.shell/, 'insert-path never reads the editor\'s current default');
+  /* Its status line is translated (from the review). */
+  const K = 'Path copied: Glass types only into terminals it opened on Windows. Paste it into this one';
+  assert.match(view, /'\$\(info\) ' \+ tr\('Path copied: Glass types only into terminals it opened on Windows\. Paste it into this one'\)/);
+  for (const loc of ['', '.es', '.pt-br', '.fr', '.el']) {
+    const v = JSON.parse(fs.readFileSync(`l10n/bundle.l10n${loc}.json`, 'utf8'))[K] as string;
+    assert.ok(v && (loc === '' ? v === K : v !== K), `l10n/bundle.l10n${loc}.json`);
+  }
   assert.match(view, /if \('copyInstead' in ins\) \{\n\s*await vscode\.env\.clipboard\.writeText\(msg\.path\);/);
   assert.equal((view.match(/\.sendText\(/g) || []).length, 1, 'the one typed path goes through pathInsertion');
   assert.match(view, /t\.show\(true\); t\.sendText\(ins\.text, false\);/);
@@ -139,6 +172,58 @@ test('LIVE bash (Git Bash in the Windows lane): the POSIX line arrives as writte
     const old = bind(askCmd(bin, 'ask-x', prompt, undefined, typedShellFor('win32')));
     assert.notDeepEqual(old, ['--name', 'ask-x', prompt], 'PowerShell quoting does not survive bash');
     assert.ok(old[2].startsWith('Find the right AIOS action for this intent and run it: \u201cdont stop'), `control: ${JSON.stringify(old)}`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('LIVE Git Bash into an npm claude.cmd (Windows lane): a prompt cmd.exe would act on goes by file; the pointer arrives whole', (t) => {
+  /* From the review: in Git Bash the POSIX line is typed inline, but when `claude` is npm's claude.cmd, cmd.exe reads the
+     command line MSYS builds, where `\"` is not an escape and `%VAR%` expands. This binds it for real: every prompt that
+     arrives changed (or runs something) must be one the rule sends by file. */
+  if (process.platform !== 'win32' || !fs.existsSync(GIT_BASH)) { t.skip('Windows with Git Bash only'); return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glass-gitbash-cmd-'));
+  try {
+    echoProgram(dir);
+    const out = path.join(dir, 'args.json');
+    const shim = path.join(dir, 'claude.cmd');   // the shape npm installs: a batch file that calls node
+    fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "%~dp0echo.js" %*\r\n`);
+    const ran = path.join(dir, 'ran.txt');
+    const fwd = (p: string) => p.replace(/\\/g, '/');
+    const bind = (line: string): string[] | null => {
+      const sh = path.join(dir, 'line.sh');
+      fs.writeFileSync(sh, line + '\n');
+      fs.rmSync(out, { force: true });
+      try { execFileSync(GIT_BASH, [fwd(sh)], { env: { ...process.env, AIOS_ARGS_OUT: out, AIOS_PROBE: 'EXPANDED' }, stdio: 'ignore', timeout: 30_000 }); } catch { /* judged by what arrived */ }
+      try { return JSON.parse(fs.readFileSync(out, 'utf8')) as string[]; } catch { return null; }
+    };
+    const bin = quoteFor(fwd(shim), 'posix');
+    const whole = (prompt: string) => {
+      fs.rmSync(ran, { force: true });
+      const got = bind(askCmd(bin, 'ask-x', prompt, undefined, 'posix'));
+      return JSON.stringify(got) === JSON.stringify(['--name', 'ask-x', prompt]) && !fs.existsSync(ran);
+    };
+    /* The harness works: plain words arrive whole, typographic quotes included. */
+    assert.ok(whole(PROMPT('don\'t stop, it’s late')), 'a plain prompt reaches claude.cmd whole through Git Bash');
+    const risky = [
+      `say "hi" & echo x> "${ran}"`,
+      'progress 100% %AIOS_PROBE%',
+      'a "b" | sort',
+      'a "b" > nul',
+      'caret ^ and bang !AIOS_PROBE!',
+    ];
+    const broke: string[] = [];
+    for (const r of risky) {
+      const prompt = PROMPT(r);
+      if (!whole(prompt)) {
+        broke.push(r);
+        assert.equal(splitsAsNativeArg(prompt, 'posix', 'win32'), true, `arrived changed, so it must go by file: ${r}`);
+      }
+      assert.equal(splitsAsNativeArg(prompt, 'posix', 'win32'), true, `the rule sends it by file: ${r}`);
+    }
+    /* What is typed instead: the by-file pointer, which reaches claude.cmd whole. */
+    const pointer = `Read ${path.join(dir, 'aios-ask-task-ask-x.md')} and follow the instructions inside.`;
+    assert.equal(splitsAsNativeArg(pointer, 'posix', 'win32'), false, 'the pointer itself is typed inline');
+    assert.ok(whole(pointer), 'the pointer reaches claude.cmd whole');
+    t.diagnostic(`Git Bash → claude.cmd: ${broke.length}/${risky.length} risky prompts arrived changed inline${broke.length ? `: ${broke.join(' · ')}` : ''}`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -15,9 +15,9 @@
  *     (zsh first, the shell whose rc the spawn installer writes when $SHELL is not bash).
  */
 import * as path from 'path';
-import { quoteFor, typedShellFor, type TypedShell } from './spawnShell';
+import { quoteFor, typedShellFor, isWslLauncher, type TypedShell } from './spawnShell';
 
-const POSIX = new Set(['bash', 'sh', 'zsh', 'dash']);
+const POSIX = new Set(['bash', 'sh', 'zsh', 'dash', 'git-bash']);
 const POWERSHELL = new Set(['pwsh', 'powershell']);
 
 /** A shell's program name: `C:\Program Files\Git\bin\bash.exe` → `bash`. */
@@ -37,7 +37,10 @@ export interface GlassTerminalShell {
 export function glassTerminalShell(platform: NodeJS.Platform, defaultShell: string | undefined,
   env: Record<string, string | undefined>, exists: (p: string) => boolean): GlassTerminalShell {
   const prog = shellProgram(defaultShell);
-  const known = !!defaultShell && (POSIX.has(prog) || (platform === 'win32' && POWERSHELL.has(prog)));
+  /* WSL's launcher (System32\\bash.exe, wsl.exe) is not Git Bash: it starts Linux, where Glass's Windows paths and its
+     Windows `claude` mean nothing. Treated as unknown, so PowerShell is pinned (as resolveBash skips it). */
+  const known = !!defaultShell && !(platform === 'win32' && isWslLauncher(defaultShell))
+    && (POSIX.has(prog) || (platform === 'win32' && POWERSHELL.has(prog)));
   if (known) return { shellPath: defaultShell!, dialect: typedShellFor(platform, defaultShell) };
   if (platform === 'win32') {
     const ps = path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -45,6 +48,17 @@ export function glassTerminalShell(platform: NodeJS.Platform, defaultShell: stri
   }
   const sh = ['/bin/zsh', '/bin/bash', '/bin/sh'].find((p) => exists(p)) ?? '/bin/sh';
   return { shellPath: sh, pinned: sh, dialect: 'posix' };
+}
+
+/**
+ * The dialect Glass recorded in a terminal's environment when it opened it (`AIOS_GLASS_DIALECT`), so a line
+ * typed later is spelled for the shell that terminal runs, not for whatever the editor's default is today.
+ * Undefined for a terminal Glass did not open, or opened before the dialect was recorded.
+ */
+export const DIALECT_ENV = 'AIOS_GLASS_DIALECT';
+export function recordedDialect(env: Record<string, string | null | undefined> | undefined): TypedShell | undefined {
+  const d = env?.[DIALECT_ENV];
+  return d === 'posix' || d === 'powershell' ? d : undefined;
 }
 
 /**
