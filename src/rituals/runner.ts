@@ -1,25 +1,34 @@
 import { ResumeIndex } from '../agents/resumeIndex';
+import { refuseTyping } from '../core/typeGuard';
 import { resolveBash } from '../home/resolveBash';
+import { accountsChanged } from '../home/config';
 import * as vscode from 'vscode';
 import { AiosCommand, discoverCommands, expandHome, resolveCommandsDir } from '../aios/commands';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFile } from 'child_process';
-import { listRunningAgents } from '../agents/running';
-import { needsPointer, pointerText, byteLength, isStalePayload } from '../core/busPayload';
+import { claudeConfigDir, claudeJsonPath, swapMarkerPath } from '../agents/claudeDir';
+import { listRunningAgents, listOperatorSessions } from '../agents/running';
+import { processStartMs } from '../agents/procStart';
+import { killPlan, killLeftOpen, noteTab, pruneLedger, renamedTabs, retitleTab, tabsLeftBy, type KillOutcome, type TabLedger } from './endedTabs';
+import { needsPointer, pointerText, byteLength, isStalePayload, hasControlChar } from '../core/busPayload';
 import { recordTyped } from '../bus/busSent';
 import { discoverAgents, iconForAgent } from '../agents/agents';
 import { primaryName } from '../home/vault';
 import { swallow, log } from '../log';
 import { askSessionName, identityNamesIn } from '../core/sessionName';
 import { writeHandoffFile } from '../bus/handoffDir';   // aios#231: one private folder per handed-over file
-import { addDirFlag } from '../bus/wrapperCaps';
+import { addDirFlag, inheritModelFlag } from '../bus/wrapperCaps';
 import { resumeCmd, healthHelpCmd } from '../bus/launchCmd';
 import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarget';
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
 import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
+import { spawnModelFlag } from '../core/workerModel';
+import { quoteFor, spawnOption, typedShellFor } from '../core/spawnShell';
+import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
+import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable } from '../agents/ppidTable';
 
 /**
  * The core "glass" mechanic: a click launches an existing AIOS command via
@@ -84,8 +93,12 @@ function claudeBin(): string {
   return vscode.workspace.getConfiguration('aiosGlass').get<string>('claudeCommand', 'claude') || 'claude';
 }
 
+/* Every line Glass types goes into a terminal that runs zsh/bash, or PowerShell on Windows, and the
+   two quote differently (core/spawnShell). One dialect for the whole module, read once. */
+const TYPED_SHELL = typedShellFor(process.platform);
+
 function shellQuote(s: string): string {
-  return `'${s.replace(/'/g, `'\\''`)}'`;
+  return quoteFor(s, TYPED_SHELL);
 }
 
 /** Resolve the target terminal for an in-session action (ask/active). `style`
@@ -128,7 +141,19 @@ async function pickTarget(style?: TermStyle): Promise<{ terminal: vscode.Termina
  * has a Claude session gets the bare `/slash` typed into it. We detect a live
  * Claude by scanning the terminal's shell process tree.
  */
+/**
+ * Nothing Glass types into a terminal carries a control character (core/busPayload CONTROL_CHAR):
+ * the line editor acts on it as a key, whatever the quoting, so a value read from a note, the
+ * registry or USER.md could otherwise end the line and start another. Refused, logged and shown.
+ */
+const untypable = (text: string, what: string): boolean =>
+  refuseTyping(text, what, (line, notice) => { log(line); void vscode.window.showErrorMessage(notice); });
+
+/** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
+const WORKER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;   // never a leading '-': the wrapper refuses it, and a shell reads it as an option
+
 async function runInSession(slash: string, style?: TermStyle): Promise<void> {
+  if (untypable(slash, 'the command')) return;
   const target = await pickTarget(style);
   if (!target) return;
   target.terminal.show();
@@ -145,7 +170,7 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
   // existing (Claude-less) terminal, rename its tab to match — we just show()'d
   // it so it's the active terminal, which is what renameWithArg acts on.
   if (!target.isNew && n) {
-    try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: n }); } catch { /* command unavailable — best effort */ }
+    try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: n }); afterOwnRename(target.terminal); } catch { /* command unavailable — best effort */ }
   }
   const nameArg = n && /^[a-z0-9][a-z0-9-]*$/.test(n) ? `--name ${n} ` : '';
   const line = `${claudeBin()} ${nameArg}${shellQuote(slash)}`;
@@ -190,13 +215,93 @@ export async function terminalHasClaude(terminal: vscode.Terminal): Promise<bool
 }
 
 /** Run a full shell command line in a fresh terminal (always-new actions). */
-function runNew(cmdline: string, style?: TermStyle): void {
+/** False when the line is refused (it holds a control character): nothing was typed. */
+function runNew(cmdline: string, style?: TermStyle, session?: string): boolean {
+  if (untypable(cmdline, 'the command line')) return false;
   void (async () => {
     if (await nameHeld(cmdline)) return;
     const term = newTerminal(style);
     term.show();
     term.sendText(cmdline);
+    // The terminal was made for this session: note it now, before the session reaches the registry.
+    if (session) { const sp = await term.processId; if (sp) rememberTab(sp, { name: session, tabName: term.name }); }
   })().catch((e) => swallow('runNew', e));
+  return true;
+}
+
+// ── Which session each terminal last held (rituals/endedTabs) ─────────────────────────────
+// Kept per window (workspaceState), so it survives a window reload when the terminals and their
+// shell pids survive it too. Pruned to the open terminals whenever one closes.
+const TAB_LEDGER_KEY = 'aiosGlass.tabLedger';
+let tabLedger: TabLedger = {};
+let tabLedgerStore: vscode.Memento | undefined;
+
+function saveTabLedger(next: TabLedger): void {
+  if (next === tabLedger) return;
+  tabLedger = next;
+  void tabLedgerStore?.update(TAB_LEDGER_KEY, next);
+}
+function rememberTab(shellPid: number, note: { name: string; sessionId?: string; tabName?: string }): void {
+  // The shell's start time goes with the note, so a pid recycled by a later shell is not this one.
+  void processStartMs(shellPid)
+    .then((shellStart) => saveTabLedger(noteTab(tabLedger, shellPid, { ...note, ...(shellStart !== undefined ? { shellStart } : {}) })))
+    .catch((e) => swallow('tabLedger', e));
+}
+/**
+ * After Glass renames a tab itself (renameWithArg), record the title the editor now reports, so its
+ * own rename is never read as the operator's. Read a moment later: the rename lands asynchronously.
+ */
+function afterOwnRename(term: vscode.Terminal): void {
+  setTimeout(() => {
+    void Promise.resolve(term.processId).then((sp) => { if (sp) saveTabLedger(retitleTab(tabLedger, sp, term.name)); }).catch((e: unknown) => swallow('tabLedger', e));
+  }, 500);
+}
+async function openShellPids(): Promise<{ term: vscode.Terminal; shellPid: number }[]> {
+  const all = await Promise.all(vscode.window.terminals.map(async (term) => ({ term, shellPid: await term.processId })));
+  return all.filter((x): x is { term: vscode.Terminal; shellPid: number } => !!x.shellPid);
+}
+
+/**
+ * Load the ledger, keep it pruned, and keep it fed — call once from activate().
+ * Not pruned at activation: the terminals of a reloaded window come back asynchronously, and a
+ * prune against a half-restored list would forget them. A stale entry is harmless meanwhile,
+ * because a kill only considers terminals that are open (tabsLeftBy).
+ * Fed every few seconds for the live sessions, whether or not the Home view is visible, so a
+ * session started in any terminal (one Glass reused, one the operator opened) is known before
+ * it ends. On Windows the feed reads a process table cached for up to 15 s (agents/ppidTable):
+ * the AIOS App froze on one CIM scan per poll.
+ */
+export function initTabLedger(ctx: vscode.ExtensionContext): void {
+  tabLedgerStore = ctx.workspaceState;
+  const stored = ctx.workspaceState.get<TabLedger>(TAB_LEDGER_KEY);
+  tabLedger = stored && typeof stored === 'object' ? stored : {};
+  const prune = (): void => { invalidatePpidTable(); void openShellPids().then((open) => saveTabLedger(pruneLedger(tabLedger, open.map((o) => o.shellPid)))).catch((e) => swallow('tabLedger', e)); };
+  ctx.subscriptions.push(vscode.window.onDidCloseTerminal(prune));
+  let busy = false;
+  const feed = setInterval(() => {
+    if (busy || !vscode.window.terminals.length) return;
+    busy = true;
+    void listOperatorSessions().then(noteLiveSessions).catch((e) => swallow('tabLedger', e)).finally(() => { busy = false; });
+  }, 3000);
+  ctx.subscriptions.push({ dispose: () => clearInterval(feed) });
+}
+
+/**
+ * Note, for every live session, the terminal of this window that holds it (by process ancestry).
+ * Called from the Home panel's poll, so a session started in a terminal Glass did not create, or
+ * renamed since, is known before it ends. One process-table read per call (on Windows, a cached one).
+ */
+export async function noteLiveSessions(agents: readonly { name: string; pid: number; sessionId?: string }[]): Promise<void> {
+  if (!agents.length || !vscode.window.terminals.length) return;
+  const ppidOf = await ppidTable(agents.map((a) => a.pid));
+  if (ppidOf.size === 0) return;
+  const open = await openShellPids();
+  for (const a of agents) {
+    if (a.name === '(unnamed)') continue;   // no name to kill it by
+    const anc = ancestorsOf(a.pid, ppidOf);
+    const hit = open.find((o) => anc.has(o.shellPid));
+    if (hit) rememberTab(hit.shellPid, { name: a.name, sessionId: a.sessionId, tabName: hit.term.name });
+  }
 }
 
 /* Issue 95 — never start a second session under a name a live session already holds.
@@ -208,7 +313,7 @@ async function nameHeld(cmdline: string): Promise<boolean> {
   if (!name) return false;
   const holder = heldElsewhere(name, await listRunningAgents(), new Set());
   if (!holder) return false;
-  const term = await findAgentTerminal(holder.name, holder.pid);
+  const term = await findAgentTerminal(holder.name, holder.pid, 'reveal');
   if (term) term.show(false);
   else void vscode.window.showInformationMessage(`AIOS Glass: "${holder.name}" (pid ${holder.pid}) ${t('is already running outside this window, so a second one was not started.')}`);
   return true;
@@ -265,6 +370,7 @@ export async function launchSkill(name: string, context?: string, style?: TermSt
  * normal Terminal-Control routing (which can start a fresh session).
  */
 export async function runInPrimarySession(slash: string): Promise<void> {
+  if (untypable(slash, 'the command')) return;
   const name = primaryName();
   if (name) {
     const live = (await listRunningAgents()).find((a) => a.name === name);
@@ -282,6 +388,7 @@ export async function runInPrimarySession(slash: string): Promise<void> {
  * the active terminal; disambiguates if several Claude sessions are live.
  */
 export async function runInActiveClaude(slash: string): Promise<void> {
+  if (untypable(slash, 'the command')) return;
   const active = vscode.window.activeTerminal;
   if (active && (await terminalHasClaude(active))) { active.show(); active.sendText(slash); return; }
 
@@ -316,27 +423,42 @@ export async function runRitualPicker(): Promise<void> {
 // ── Always-new actions ────────────────────────────────────────────────────
 
 /** Spawn a named worker via the spawn wrapper (always a fresh terminal). */
-export async function launchSpawn(name: string, task?: string, opts?: { model?: string; tier?: string; bus?: boolean; effort?: string; advisorModel?: string }): Promise<void> {
+export async function launchSpawn(name: string, task?: string, opts?: { model?: string; launcherDefault?: boolean; bus?: boolean; effort?: string; advisorModel?: string }): Promise<boolean> {
+  if (!WORKER_NAME.test(name)) {
+    log(`spawn: REFUSED, '${name.replace(/[^\x20-\x7e]/g, '?')}' is not a worker name (letters, digits, _ -), which is all the spawn wrapper accepts`);
+    void vscode.window.showErrorMessage(`AIOS Glass: “${name.replace(/[^\x20-\x7e]/g, '?')}” is not a worker name (letters, digits, _ -), so nothing was started.`);
+    return false;
+  }
   // Icon comes from the agent's own context (declared frontmatter `icon:`, else
   // inferred from its name/group/description) — so `lawyer` gets ⚖, `accountant`
   // a graph, etc. Builder keeps a distinct amber tab.
   const agent = discoverAgents().find((a) => a.name === name);
   const icon = iconForAgent(agent ?? { name });
   const color = name === 'aios-builder' ? 'terminal.ansiYellow' : 'terminal.ansiCyan';
-  // Optional model/tier for the spawned worker (Calibrate-Don't-Choose: mechanical
-  // work → cheaper/faster model, judgment → frontier). Whitelisted to safe tokens so
-  // an inbox request can never inject arbitrary flags into the spawn command line. A
-  // concrete --model wins over --tier (matches the shell wrapper's own precedence).
-  let flag = '';
-  if (opts?.model && /^[A-Za-z0-9.\-]+$/.test(opts.model)) { flag = `--model ${opts.model} `; }
-  /* Every rung the wrapper knows. This listed only mechanical and judgment, so a request for
-     `scale`, `fast` or `frontier` was SILENTLY dropped and the worker ran on the default model. */
-  else if (opts?.tier && /^(frontier|judgment|scale|fast|mechanical)$/.test(opts.tier)) { flag = `--tier ${opts.tier} `; }
+  /* The worker's model, already decided by the caller (aios-app#230): an explicit `model`, what
+     the framework's resolve-tier answered for the request's `tier`, or the wrapper's own default
+     for the rung it pins (`launcherDefault`). There is no rung list here: a closed one lived on
+     this line, went stale each time the ladder grew, and a rung it did not know started the
+     worker on the default model in silence.
+     NOTHING asked for (no model, no tier: every launch from Glass's own buttons, and a bus request
+     that names neither) starts what the App starts in the same case, a session on the operator's
+     SAVED model. The wrapper pins its own model unless told `--inherit-model`, so that flag is
+     typed whenever the installed wrapper knows it (wrapperCaps reads the wrapper; an older one
+     would take the flag as the worker's name). A value outside MODEL_SHAPE never reaches the
+     command line: spawnModelFlag throws, and the bus handler turns that into a dead letter. */
+  const readRc = (f: string) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } };
+  const asked = !!opts?.model || !!opts?.launcherDefault;
+  const mf = spawnModelFlag({ model: opts?.model, launcherDefault: opts?.launcherDefault ? true : undefined },
+    asked ? '' : inheritModelFlag(process.platform, os.homedir(), process.env, readRc), TYPED_SHELL);
+  let flag = mf.flag;
+  if (mf.fellBack) log(`spawn '${name}': no model was asked for, and the spawn wrapper in your shell's startup file cannot start without one (it is not installed there, or it is older than that flag: run /aios:update, then open a new terminal); it starts on the wrapper's pinned model instead of your own default`);
   /* Contract 4 through the wrapper's own flags (canonical v0.8.9): it writes the advisor settings
      to a unique file and appends the consult instruction. The advisor arrives as a MODEL ID,
-     resolved from the contract's table, so the wrapper never maps `judgment` to "default". */
-  if (opts?.effort && /^(low|medium|high|xhigh|max)$/.test(opts.effort)) flag += `--effort ${opts.effort} `;
-  if (opts?.advisorModel && /^[A-Za-z0-9._[\]-]{1,80}$/.test(opts.advisorModel)) flag += `--advisor ${shellQuote(opts.advisorModel)} `;
+     resolved from the contract's table, so the wrapper never maps `judgment` to "default".
+     Spelled by spawnOption: PowerShell's wrapper takes -Effort / -Advisor, and reads `--effort` as
+     the worker's name, which refuses the whole line and starts nothing. */
+  if (opts?.effort && /^(low|medium|high|xhigh|max)$/.test(opts.effort)) flag += `${spawnOption('effort', TYPED_SHELL)} ${opts.effort} `;
+  if (opts?.advisorModel && /^[A-Za-z0-9._[\]-]{1,80}$/.test(opts.advisorModel)) flag += `${spawnOption('advisor', TYPED_SHELL)} ${shellQuote(opts.advisorModel)} `;
   // Task transport hardening: launchSpawn TYPES the spawn command into a terminal
   // (runNew → sendText). A task with embedded newlines is typed as many Enter
   // presses, and a large body floods the integrated terminal — either can crash the
@@ -346,7 +468,8 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
   // inlined into the typed command.
   const taskText = task?.trim() ?? '';
   let inlineTask = taskText;
-  if (taskText && (/[\r\n]/.test(taskText) || taskText.length > 240)) {
+  /* A control character (CR and LF among them) is never typed: see core/busPayload CONTROL_CHAR. */
+  if (taskText && (hasControlChar(taskText) || taskText.length > 240)) {
     try {
       /* A private run file (privateRun: ~/.aios/run, never the shared /tmp on Linux), so no other
          local user can plant the instructions a worker follows. A refusal lands in the catch below. */
@@ -356,8 +479,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
          wrapper and answers '' when it cannot take the flag: then the command is today's. */
       const taskFile = writeHandoffFile(`aios-spawn-task-${name}.md`, taskText);
       inlineTask = `Read ${taskFile} and follow the instructions inside.`;
-      const grant = addDirFlag(path.dirname(taskFile), process.platform, os.homedir(), process.env,
-        (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } });
+      const grant = addDirFlag(path.dirname(taskFile), process.platform, os.homedir(), process.env, readRc);
       if (grant) flag += grant;
       else log(`spawn '${name}': the installed spawn wrapper takes no folder grant (canonical < v0.8.13); under blockReadsOutsideWorkingDirectories the worker cannot read ${taskFile}`);
     } catch (e) {
@@ -371,12 +493,12 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
         `instructions silently.`,
       );
       log(`spawn '${name}': ABORTED — task file not written safely (${(e as Error).message}); truncating or inlining is not an option`);
-      return;
+      return false;
     }
   }
   // A bus spawn's first prompt is bus-typed — record exactly what the worker receives.
   if (opts?.bus && inlineTask) recordTyped(inlineTask, name, 'spawn');
-  runNew(`spawn ${flag}${name}${inlineTask ? ` ${shellQuote(inlineTask)}` : ''}`, { name, icon, color });
+  return runNew(`spawn ${flag}${shellQuote(name)}${inlineTask ? ` ${shellQuote(inlineTask)}` : ''}`, { name, icon, color }, name);   // name QUOTED: it can come from a daily-note link
 }
 
 /**
@@ -389,13 +511,13 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
  * (a URL) is appended to the slash. Flag-with-value before the prompt is safe
  * (`--name` takes its value, the slash is the positional initial-prompt).
  */
-export async function launchCommandInNewSession(command: string, arg?: string, label?: string): Promise<void> {
+export async function launchCommandInNewSession(command: string, arg?: string, label?: string): Promise<boolean> {
   const slash = `${command}${arg && arg.trim() ? ` ${arg.trim()}` : ''}`;
   const base = (label || command.replace(/^\/(?:aios:)?/, ''))
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const name = base && /^[a-z0-9]/.test(base) ? base.slice(0, 28).replace(/-+$/, '') : '';
   const nameArg = name ? `--name ${name} ` : '';
-  runNew(`${claudeBin()} ${nameArg}${shellQuote(slash)}`, { name: name || 'AIOS', icon: 'play', color: 'terminal.ansiCyan' });
+  return runNew(`${claudeBin()} ${nameArg}${shellQuote(slash)}`, { name: name || 'AIOS', icon: 'play', color: 'terminal.ansiCyan' }, name || undefined);
 }
 
 /**
@@ -403,6 +525,13 @@ export async function launchCommandInNewSession(command: string, arg?: string, l
  * the named primary wrapper in a fresh terminal to begin everything.
  */
 export async function launchPrimary(name: string): Promise<void> {
+  /* The name is typed as the whole command (the primary's wrapper), so it is checked, not quoted:
+     in PowerShell a quoted word is a string, not a call. */
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+    log(`launchPrimary: REFUSED, '${name.replace(/[^\x20-\x7e]/g, '?')}' is not a session name (letters, digits, . _ -)`);
+    void vscode.window.showErrorMessage(`AIOS Glass: the primary session's name in USER.md is not a plain name (letters, digits, . _ -), so it was not started.`);
+    return;
+  }
   const running = await listRunningAgents();
   const match = running.find((a) => a.name === name);
   if (match) {
@@ -413,7 +542,7 @@ export async function launchPrimary(name: string): Promise<void> {
     await revealAgentTerminal(name, match.pid);
     return;
   }
-  runNew(name, { name, icon: 'aios-mark', color: 'terminal.ansiMagenta' });
+  runNew(name, { name, icon: 'aios-mark', color: 'terminal.ansiMagenta' }, name);
 }
 
 /** Resume a Claude conversation — always a new terminal with the session picker. */
@@ -438,7 +567,7 @@ export async function launchResumeSession(name: string, sessionId: string, promp
   const text = prompt?.trim() ?? '';
   let inline = text;
   let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir
-  if (text && (/[\r\n]/.test(text) || text.length > 240)) {
+  if (text && (hasControlChar(text) || text.length > 240)) {   // core/busPayload CONTROL_CHAR, as for a spawn
     try {
       const f = writeHandoffFile(`aios-resume-task-${name}.md`, text);   // private run file (privateRun)
       taskFile = f;
@@ -457,7 +586,7 @@ export async function launchResumeSession(name: string, sessionId: string, promp
   /* QUOTED — the id is a filename read off disk and this string is typed into a live shell.
      core/resumeTarget already refuses an unsafe id; one guard is a policy, two is a boundary. */
   if (bus && inline) recordTyped(inline, name, 'resume', from);
-  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile), { name, icon, color: 'terminal.ansiBlue' });
+  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, TYPED_SHELL), { name, icon, color: 'terminal.ansiBlue' }, name);
   log(`resume '${name}' → session ${sessionId.slice(0, 8)}${inline ? ' with prompt' : ''}`);
 }
 
@@ -470,7 +599,7 @@ export async function launchResumeSession(name: string, sessionId: string, promp
  * tmp+rename, so concurrent writers can only lose a little incremental work, never corrupt it.
  */
 const resumeIndex = new ResumeIndex(
-  path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),   // review 18: honour CLAUDE_CONFIG_DIR
+  path.join(claudeConfigDir(), 'projects'),
   path.join(os.homedir(), '.aios', 'resume-index.json'),
 );
 export function resumeIdFor(name: string, excludeSessionId?: string): Promise<string | undefined> {
@@ -520,7 +649,7 @@ export async function launchResume(): Promise<void> {
     if (closed || Date.now() - started > 180000) { sub.dispose(); return; }
     try {
       const agents = await listRunningAgents();
-      const ppidOf = await getPpidMap();
+      const ppidOf = await ppidTable(agents.map((a) => a.pid));
       for (const a of agents) {
         if (!a.name || a.name === '(unnamed)') continue;
         // Walk the session pid's ancestry — if it passes through our shell, it's
@@ -535,7 +664,7 @@ export async function launchResume(): Promise<void> {
         }
         if (ours) {
           if (vscode.window.activeTerminal === t) {
-            try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: a.name }); } catch { /* best effort */ }
+            try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: a.name }); afterOwnRename(t); } catch { /* best effort */ }
             sub.dispose();
             return;
           }
@@ -550,64 +679,50 @@ export async function launchResume(): Promise<void> {
 
 /** Kill a running spawned worker via spawn-kill. */
 export async function launchKill(name: string): Promise<void> {
-  runNew(`spawn-kill ${name}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });
-}
-
-/** pid → ppid map from `ps`, for walking the process tree. */
-function getPpidMap(): Promise<Map<number, number>> {
-  return new Promise((resolve) => {
-    execFile('ps', ['-axo', 'pid=,ppid='], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, out) => {
-      const m = new Map<number, number>();
-      if (!err && out) {
-        for (const line of out.split('\n')) {
-          const mm = line.trim().match(/^(\d+)\s+(\d+)$/);
-          if (mm) m.set(Number(mm[1]), Number(mm[2]));
-        }
-      }
-      resolve(m);
-    });
-  });
+  runNew(`spawn-kill ${shellQuote(name)}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });   // a session can rename itself to anything: quoted
 }
 
 /**
- * Reveal a running worker's integrated terminal. Matches by PROCESS TREE
- * (rename-proof): finds the integrated terminal whose shell is an ancestor of
- * the agent's claude PID. (Renaming a tab doesn't update VS Code's
- * `terminal.name`, so name-matching misses spawned workers.)
+ * The integrated terminal in THIS window that holds a running session, or undefined.
+ * Matches by PROCESS TREE (rename-proof): the terminal whose shell is an ancestor of the
+ * session's claude PID. Never by name — a tab's name is not an identity (it can be renamed, and
+ * whether `terminal.name` follows a rename depends on the editor), and a name that merely resembles the session's belongs to some other terminal (see
+ * matchTerminal for the rule and its one exception). Undefined means "not in this window":
+ * every caller already handles that, by saying so or by handing the request to a sibling.
  */
-export async function findAgentTerminal(name: string, pid?: number): Promise<vscode.Terminal | undefined> {
+/**
+ * `purpose`: 'act' (the default) when the caller types into the terminal or closes it, 'reveal' when
+ * it only shows it. To act, the process table is read fresh and only the process tree decides: the
+ * shared table is up to 15 s old on Windows, and a pid Windows reused since is still listed under its
+ * old parent, so a cached read could bind a session to the operator's own shell. To reveal, the
+ * cached table and, when no table can be read, an exact name are enough. 'locate' only asks whether
+ * the terminal is in this window (the send loop's check, every pass): the cached table, which rescans
+ * when the session's pid is missing from it, and never a name; the send itself then acts. A caller
+ * acting on several sessions at once passes one fresh table read for all of them (`freshTable`).
+ */
+export async function findAgentTerminal(name: string, pid?: number, purpose: 'act' | 'locate' | 'reveal' = 'act', freshTable?: ReadonlyMap<number, number>): Promise<vscode.Terminal | undefined> {
   // When the caller didn't supply a pid, resolve it from the session registry
   // (~/.claude/sessions/<pid>.json — authoritative even for resumed / bare
-  // `claude --resume` / externally-started sessions). This lets delivery use the
-  // robust process-ancestry match below even for a terminal Glass didn't create,
-  // whose TAB name won't equal the session name (a UI rename doesn't propagate to
-  // the API `Terminal.name`). The bare name-match at the end is a last resort that
-  // only works for Glass-created terminals, where name === session name.
+  // `claude --resume` / externally-started sessions), so a terminal Glass didn't
+  // create is still found by ancestry.
   if (!pid) {
     try { pid = (await listRunningAgents()).find((a) => a.name === name)?.pid; }
-    catch { /* registry unreadable → fall through to the name-match below */ }
+    catch { /* registry unreadable → no pid, so no ancestry match */ }
   }
-  if (pid) {
-    const ppidOf = await getPpidMap();
-    const ancestors = new Set<number>([pid]);
-    let cur = pid;
-    for (let i = 0; i < 256; i++) {
-      const pp = ppidOf.get(cur);
-      if (pp === undefined || pp === 0 || pp === 1) break;
-      ancestors.add(pp);
-      cur = pp;
-    }
-    for (const t of vscode.window.terminals) {
-      const sp = await t.processId;
-      if (sp && ancestors.has(sp)) return t;
-    }
-  }
-  // Fallback: name match in this window.
-  return vscode.window.terminals.find((t) => t.name === name || t.name.includes(name));
+  const ppidOf = purpose === 'act' ? (freshTable ?? await readPpidTable()) : await ppidTable(pid ? [pid] : []);
+  const terminals = vscode.window.terminals;
+  const refs: TerminalRef[] = await Promise.all(terminals.map(async (t) => ({ name: t.name, shellPid: await t.processId })));
+  const i = matchTerminal(refs, name, pid, ppidOf, purpose === 'reveal');
+  if (i === -1) return undefined;
+  // Found by ancestry (a table and a pid): remember which session this terminal holds, so a
+  // kill that arrives after the session ended still knows which tab it left.
+  const sp = refs[i].shellPid;
+  if (pid && ppidOf.size > 0 && sp) rememberTab(sp, { name, tabName: terminals[i].name });
+  return terminals[i];
 }
 
 export async function revealAgentTerminal(name: string, pid?: number): Promise<void> {
-  const term = await findAgentTerminal(name, pid);
+  const term = await findAgentTerminal(name, pid, 'reveal');
   if (term) { term.show(false); return; }
   void vscode.window.showInformationMessage(`AIOS Glass: "${name}" ${t("isn't a terminal in this window — it may be running in another window.")}`);
 }
@@ -652,7 +767,7 @@ export function spillIfLong(name: string, text: string): { text: string; failed:
     const safe = String(name || 'session').replace(/[^a-z0-9-]/gi, '-').slice(0, 40);
     const file = path.join(dir, `${safe}-${now}.md`);
     fs.writeFileSync(file, text, { mode: 0o600 });   // arbitrary prompt text: owner-only
-    log(`spawn-inbox: send → '${name}' is ${byteLength(text)} bytes; delivering a pointer to ${file}`);
+    log(`spawn-inbox: send → '${name}' ${hasControlChar(text) ? 'holds a control character, which is never typed' : `is ${byteLength(text)} bytes`}; delivering a pointer to ${file}`);
     return { text: pointerText(file), failed: false };
   } catch {
     return { text, failed: true };
@@ -710,10 +825,34 @@ export async function interruptSessionTerminal(name: string, pid?: number): Prom
  * loop), so it stops cleanly. Falls back to `spawn-kill` only when the session
  * isn't an integrated terminal in this window (e.g. another window / machine).
  */
-export async function disposeAgentTerminal(name: string, pid?: number): Promise<void> {
+export async function disposeAgentTerminal(name: string, pid?: number): Promise<KillOutcome> {
   const t = await findAgentTerminal(name, pid);
-  if (t) { t.dispose(); return; }
-  runNew(`spawn-kill ${name}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });
+  if (t) { t.dispose(); invalidatePpidTable(); return { did: 'disposed', closed: 1, busy: [] }; }
+  const live = (await listRunningAgents()).some((a) => (pid ? a.pid === pid : a.name === name));
+  // The session is gone from the registry: the terminal it ran in is still open at a shell
+  // prompt. Close the one the ledger names (never one found by name), unless its shell is busy.
+  const open = live ? [] : await openShellPids();
+  const candidates = live ? [] : open.filter((o) => tabLedger[String(o.shellPid)]?.name === name);
+  const startOf = new Map(await Promise.all(candidates.map(async (o) => [o.shellPid, await processStartMs(o.shellPid)] as [number, number | undefined])));
+  const left = live ? [] : tabsLeftBy(tabLedger, name, candidates.map((o) => o.shellPid), startOf);
+  // A fresh process-table read, taken now, just before closing: never a cached one, in which a
+  // command started a moment ago would read as an idle shell.
+  // Renamed: compared only for terminals created with a fixed name. An unnamed terminal's title is
+  // its running process ("claude", then "zsh"), so a changed title there says nothing about the operator.
+  const named = open.filter((o) => !!(o.term.creationOptions as { name?: string } | undefined)?.name);
+  const renamed = renamedTabs(tabLedger, left, new Map(named.map((o) => [o.shellPid, o.term.name] as [number, string])));
+  const [ppidOf, ttys] = left.length ? await Promise.all([readPpidTable(), readTtyTable()]) : [new Map<number, number>(), new Map<number, string>()];
+  const plan = killPlan({ terminalHere: false, live, left, ppidOf, ttys, renamed });
+  if (plan.do === 'spawn-kill') {
+    runNew(`spawn-kill ${shellQuote(name)}`, { name: `kill ${name}`, icon: 'trash', color: 'terminal.ansiRed' });   // a session can rename itself to anything: quoted
+    return { did: 'spawn-kill', closed: 0, busy: [] };
+  }
+  if (plan.do === 'close-left') {
+    for (const sp of plan.close) open.find((o) => o.shellPid === sp)?.term.dispose();
+    invalidatePpidTable();
+    return { did: 'closed-left', closed: plan.close.length, busy: plan.busy, renamed: plan.renamed };
+  }
+  return { did: 'nothing', closed: 0, busy: [] };
 }
 
 /**
@@ -765,7 +904,8 @@ export async function killGuardedDispose(name: string, pid?: number): Promise<vo
 
   if (noteCount) await harvestSessionNotes(name); // harvest before either close path — never drop a reminder
   if (choice === 'capture') { await closeSessionInTerminal(name, pid); return; }
-  await disposeAgentTerminal(name, pid);
+  const outcome = await disposeAgentTerminal(name, pid);
+  if (killLeftOpen(outcome)) void vscode.window.showWarningMessage(`AIOS Glass: "${name}" ${t('has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.')}`);
 }
 
 /** Launch native Claude with a natural-language prompt — fresh terminal. */
@@ -795,7 +935,7 @@ export async function askAios(intent: string): Promise<void> {
     `tell me in one line which you chose and why, then execute it. If nothing fits, say so and suggest the 2-3 closest options.`;
   /* Async now (it reads the registry), so a throw would surface as an unhandled rejection in callers
      that used to catch it synchronously — contain it here instead. */
-  try { runNew(`${claudeBin()} --name ${name} ${shellQuote(prompt)}`, { name, icon: 'sparkle', color: 'terminal.ansiYellow' }); }
+  try { runNew(`${claudeBin()} --name ${shellQuote(name)} ${shellQuote(prompt)}`, { name, icon: 'sparkle', color: 'terminal.ansiYellow' }, name); }
   catch (e) { swallow('askAios → runNew', e); }
 }
 
@@ -812,7 +952,7 @@ export function launchHealthHelp(brief: string): void {
     return;
   }
   const prompt = `Read ${file} and follow the instructions inside.`;
-  try { runNew(healthHelpCmd(claudeBin(), file, prompt), { name: 'health-help', icon: 'heart', color: 'terminal.ansiGreen' }); }
+  try { runNew(healthHelpCmd(claudeBin(), file, prompt, TYPED_SHELL), { name: 'health-help', icon: 'heart', color: 'terminal.ansiGreen' }); }
   catch (e) { swallow('launchHealthHelp → runNew', e); }
 }
 
@@ -883,7 +1023,7 @@ export async function launchAccountSwap(email: string): Promise<void> {
   const root = frameworkRoot();
   if (!root) { void vscode.window.showWarningMessage(t('AIOS Glass: framework path not found — cannot swap account.')); return; }
   const script = path.join(root, 'hooks', 'claude-identity', 'claude-identity.sh');
-  const claudeJson = path.join(os.homedir(), '.claude.json');
+  const claudeJson = claudeJsonPath();
   const readAccount = (): string => {
     try { return JSON.parse(fs.readFileSync(claudeJson, 'utf8'))?.oauthAccount?.emailAddress || ''; } catch { return ''; }
   };
@@ -898,11 +1038,12 @@ export async function launchAccountSwap(email: string): Promise<void> {
       // TTL — exactly what the autopilot (_watch.py) does after its swaps.
       try {
         fs.writeFileSync(
-          path.join(os.homedir(), '.claude', 'swap-notification.json'),
+          swapMarkerPath(),
           JSON.stringify({ from: fromEmail, to: readAccount() || email, ts: Math.floor(Date.now() / 1000), reason: 'manual (AIOS Glass)' })
         );
       } catch { /* banner is best-effort */ }
       vscode.window.setStatusBarMessage(`$(arrow-swap) Swapped to ${email}`, 5000);
+      accountsChanged();   // the cached answer still names the old seat as active
       resolve();
     });
   });

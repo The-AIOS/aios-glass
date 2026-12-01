@@ -33,5 +33,9 @@
   "All": "Toutes",
   "The App's scope": "Le périmètre de l'App",
   "every session that is not headless or background, in every window": "toutes les sessions qui ne sont ni headless ni en arrière-plan, dans toutes les fenêtres",
-  "per window: this window's terminals and folders, your primaries, sessions the inbox messaged, and the framework and App folders": "par fenêtre : les terminaux et dossiers de cette fenêtre, vos sessions primaires, les sessions auxquelles l'inbox a écrit, et les dossiers du framework et de l'App"
+  "per window: this window's terminals and folders, your primaries, sessions the inbox messaged, and the framework and App folders": "par fenêtre : les terminaux et dossiers de cette fenêtre, vos sessions primaires, les sessions auxquelles l'inbox a écrit, et les dossiers du framework et de l'App",
+  "AIOS Glass: there is no note for today yet. Planning your day writes it.": "AIOS Glass : il n'y a pas encore de note pour aujourd'hui. Elle est écrite quand vous planifiez votre journée.",
+  "AIOS Glass: there is no note for that day.": "AIOS Glass : ce jour n'a pas de note.",
+  "Plan your day": "Planifier ma journée",
+  "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "est terminée ; son terminal reste ouvert (quelque chose y tourne peut-être, ou il a été renommé). Voir le journal d'AIOS Glass."
 }

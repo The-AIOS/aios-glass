@@ -553,7 +553,7 @@ test('PROTOCOL: the bus decisions are byte-identical across both fulfillers', ()
 /* The request BODY, byte-identical for the same reason: contract 2 has both surfaces racing, so a
    request must survive identically whichever one wins. This file carried a comment asking for
    byte-identity and drifted from its sibling anyway — a comment is not a guard. */
-const BUSPAYLOAD_SHA = '874d11d61dc3b8e1';
+const BUSPAYLOAD_SHA = 'f618dddcc50c5e72';
 
 test('PROTOCOL: the request payload is byte-identical across both fulfillers', () => {
   const src = fs.readFileSync('src/core/busPayload.ts', 'utf8');
@@ -642,4 +642,14 @@ test('PROTOCOL: Ask AIOS names sessions with byte-identical code in both surface
   const src = fs.readFileSync('src/core/sessionName.ts', 'utf8');
   assert.equal(crypto.createHash('sha256').update(src).digest('hex').slice(0, 16), SESSION_NAME_SHA,
     'sessionName.ts changed: edit it in Glass, run sync-core in the App, and update SESSION_NAME_SHA in BOTH.');
+});
+
+/* The dialect and quoting of every line typed into a terminal (aios-glass#58). The App quotes its
+   bus lines through the same file (aios-app#254, pinned there with the same sha), so both surfaces
+   type the same thing into PowerShell. An edit on one side alone goes red on both. */
+const SPAWN_SHELL_SHA = 'd8609f769fb201b1';
+test('PROTOCOL: lines typed into a terminal are quoted by byte-identical code in both surfaces', () => {
+  const src = fs.readFileSync('src/core/spawnShell.ts', 'utf8');
+  assert.equal(crypto.createHash('sha256').update(src).digest('hex').slice(0, 16), SPAWN_SHELL_SHA,
+    'spawnShell.ts changed: edit it in Glass, run sync-core in the App, and update SPAWN_SHELL_SHA in BOTH.');
 });

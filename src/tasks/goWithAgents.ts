@@ -83,12 +83,15 @@ export async function goWithAgents(): Promise<void> {
   );
   if (!picks || picks.length === 0) return;
 
+  /* Only a line that actually launched is stamped: a refused one (a name the spawn wrapper does
+     not accept, a line holding a control character) keeps its place in the count. */
+  const launched = new Set<typeof picks[number]>();
   for (const p of picks) {
     const s = p.s;
     if (s.agents.length) {
-      await launchSpawn(s.agents[0], s.task);                     // agent-routed → spawn the first-listed worker
+      if (await launchSpawn(s.agents[0], s.task)) launched.add(p);                     // agent-routed → spawn the first-listed worker
     } else if (s.command) {
-      await launchCommandInNewSession(s.command, s.arg, s.task);  // command-routed (e.g. ingest) → its own session
+      if (await launchCommandInNewSession(s.command, s.arg, s.task)) launched.add(p);  // command-routed (e.g. ingest) → its own session
     }
   }
 
@@ -99,6 +102,7 @@ export async function goWithAgents(): Promise<void> {
   try {
     let cur = fs.readFileSync(note, 'utf8');
     for (const p of picks) {
+      if (!launched.has(p)) continue;
       const idx = cur.indexOf(p.s.raw);
       if (idx >= 0 && !p.s.raw.includes('\u{1F680}')) {
         cur = cur.slice(0, idx) + p.s.raw + ' \u{1F680}' + cur.slice(idx + p.s.raw.length);
