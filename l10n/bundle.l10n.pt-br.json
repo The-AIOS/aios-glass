@@ -336,6 +336,7 @@
   "Usage percent at which it rotates, from {min} to {max}. The button to change account appears a little before": "Porcentagem de uso em que troca, de {min} a {max}. O botão para trocar de conta aparece um pouco antes",
   "Use a whole number from {min} to {max}": "Use um número inteiro de {min} a {max}",
   "Could not save account rotation": "Não foi possível salvar a rotação de contas",
+  "Update the framework to change this.": "Atualize o framework para mudar isso.",
   "AIOS Glass: there is no note for today yet. Planning your day writes it.": "AIOS Glass: ainda não há nota de hoje. Ela é escrita ao planejar o seu dia.",
   "AIOS Glass: there is no note for that day.": "AIOS Glass: esse dia não tem nota.",
   "Plan your day": "Planejar meu dia",

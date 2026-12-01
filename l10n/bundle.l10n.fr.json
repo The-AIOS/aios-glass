@@ -43,6 +43,7 @@
   "Usage percent at which it rotates, from {min} to {max}. The button to change account appears a little before": "Pourcentage d’utilisation auquel il change, de {min} à {max}. Le bouton pour changer de compte apparaît un peu avant",
   "Use a whole number from {min} to {max}": "Utilisez un nombre entier de {min} à {max}",
   "Could not save account rotation": "Impossible d’enregistrer la rotation des comptes",
+  "Update the framework to change this.": "Mettez le framework à jour pour modifier ce réglage.",
   "On": "Activé",
   "Off": "Désactivé",
   "on": "activé",

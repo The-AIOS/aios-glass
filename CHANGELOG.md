@@ -7,7 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- **Account rotation in the cog menu.** Where the quota watcher rotates (the 5-hour and weekly limits, 50 to 98 %) and whether it rotates on its own are now one setting kept by the framework (The-AIOS/aios#430). The cog menu shows it under Account and changes it through the framework's own command, as the AIOS App does in Settings; Glass stores nothing. A value set on the computer outside Glass is shown, not editable. With a framework that does not offer the setting, the entry is not shown.
+- **Account rotation in the cog menu.** Where the quota watcher rotates (the 5-hour and weekly limits, 50 to 98 %) and whether it rotates on its own are now one setting kept by the framework (The-AIOS/aios#430). The cog menu shows it under Account and changes it through the framework's own command, as the AIOS App does in Settings; Glass stores nothing. A value set on the computer outside Glass is shown, not editable. The entry is always shown: with a framework that does not offer the setting, it says the framework needs updating, and choosing it says so again.
 
 ## [0.5.18] — 2026-12-01
 

@@ -20,7 +20,7 @@ import {
   openNotesIn, setOpenNotesIn, OpenNotesMode
 } from './config';
 import { canSwitchTo, rowLabel } from '../core/accounts';
-import type { RotationSetting, RotationChange } from './swapRule';
+import { rotationEntry, type RotationSetting, type RotationChange } from './swapRule';
 import { launchClaude, launchInSession, launchAccountSwap } from '../rituals/runner';
 import { HomeViewProvider } from './homePanel';
 import { t } from '../i18n';
@@ -62,7 +62,11 @@ export async function askClaudeLanguage(): Promise<void> {
 
 /* ── Account rotation (#430) ── where the watcher rotates and whether it rotates on its own: one setting, owned by the
    framework, changed only through its own command (setRotation). Glass stores nothing. The AIOS App shows the same rows in
-   its Settings. A value set on the computer outside Glass wins over the stored one: shown, not editable. */
+   its Settings. A value set on the computer outside Glass wins over the stored one: shown, not editable. The entry is
+   always listed, as the App always shows its rows: with an older framework it says the framework needs updating. */
+function rotationState(s: RotationSetting | null): 'setting' | 'needsUpdate' | 'waiting' {
+  return rotationEntry({ setting: s, hasAvailability: frameworkHasAvailability(), askedYet: accountsAskedYet() });
+}
 function rotationSummary(s: RotationSetting): string {
   return t('{state} · 5-hour limit {five} % · weekly limit {seven} %')
     .replace('{state}', s.enabled.value ? t('on') : t('off'))
@@ -76,8 +80,10 @@ async function saveRotation(change: RotationChange): Promise<void> {
   void vscode.window.showWarningMessage(t('Could not save account rotation'));
 }
 async function rotationMenu(): Promise<void> {
+  /* Not asked yet: ask once before deciding, so the framework is never called old for an answer that has not come. */
+  if (rotationState(rotationSetting()) === 'waiting') await refreshAccounts();
   const s = rotationSetting();
-  if (!s) return;
+  if (!s) { void vscode.window.showInformationMessage(t('Update the framework to change this.')); return; }
   const elsewhere = t('set on this computer outside Glass');
   const items: (vscode.QuickPickItem & { id: string })[] = [
     { label: '$(sync) ' + t('Rotate accounts automatically'), description: s.enabled.source === 'environment' ? elsewhere : (s.enabled.value ? t('on') : t('off')), id: 'auto' },
@@ -174,8 +180,8 @@ export async function openConfigMenu(): Promise<void> {
     sep(t('Account')),
     ...(multiAccount ? [{ label: (accountsBroken ? '$(warning) ' : '$(arrow-swap) ') + t('Swap account'), description: accountsBroken ? t('could not read the account list') : currentAnthropicAccount(), id: 'swap' }] : []),
     { label: '$(account) ' + t('Login'), description: account, id: 'login' },
-    // #430: the framework's rotation setting, only when it sends one (an older framework has no command to change it).
-    ...(rotation ? [{ label: '$(sync) ' + t('Account rotation'), description: rotationSummary(rotation), id: 'rotation' }] : []),
+    // #430: the framework's rotation setting, always listed; an older framework has no command to change it, and says so.
+    { label: '$(sync) ' + t('Account rotation'), description: rotation ? rotationSummary(rotation) : rotationState(rotation) === 'needsUpdate' ? t('Update the framework to change this.') : '', id: 'rotation' },
     { label: '$(sign-out) ' + t('Logout'), id: 'logout' },
     { label: '$(info) ' + t('Auth status'), id: 'status' },
     // ── Help ──

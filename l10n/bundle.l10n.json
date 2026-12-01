@@ -43,6 +43,7 @@
   "Usage percent at which it rotates, from {min} to {max}. The button to change account appears a little before": "Usage percent at which it rotates, from {min} to {max}. The button to change account appears a little before",
   "Use a whole number from {min} to {max}": "Use a whole number from {min} to {max}",
   "Could not save account rotation": "Could not save account rotation",
+  "Update the framework to change this.": "Update the framework to change this.",
   "On": "On",
   "Off": "Off",
   "on": "on",

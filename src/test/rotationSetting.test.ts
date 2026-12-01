@@ -2,13 +2,14 @@
  * The-AIOS/aios#430: where the watcher rotates (5-hour and weekly limits) and whether it rotates on its own are ONE
  * setting, owned by the framework. The Config menu shows and edits it, as the AIOS App does in Settings: read from
  * `--availability` (`rotation_setting`), changed only through `claude-identity.sh rotation --set`. Glass writes no
- * file and keeps no number. A framework that does not send the setting has no such command, so no entry is shown.
+ * file and keeps no number. A framework that does not send the setting has no such command: the entry is still shown,
+ * saying the framework needs updating, as the App's rows do.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { readRotationSetting, readRotationAnswer, rotationSetArgs, readSwapRule } from '../home/swapRule';
+import { readRotationSetting, readRotationAnswer, rotationSetArgs, readSwapRule, rotationEntry } from '../home/swapRule';
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -57,9 +58,24 @@ test('config changes it only through the framework command, and writes nothing i
   assert.match(src, /rotation: readRotationSetting\(out\)/, 'read from the same answer as the rows');
 });
 
-test('the Config menu: an entry only when the framework sends the setting, and every word translated', () => {
+test('the entry: the setting when sent; "update the framework" once asked, or with no --availability; nothing before the first answer', () => {
+  const s = readRotationSetting(JSON.stringify([row('a@toy.test')]));
+  assert.equal(rotationEntry({ setting: s, hasAvailability: true, askedYet: true }), 'setting');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: true }), 'needsUpdate', 'answered without the setting: an older framework');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: false, askedYet: false }), 'needsUpdate', 'no --availability at all: never asked, still older');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: false }), 'waiting', 'not asked yet: never told to update');
+  assert.equal(readRotationSetting(JSON.stringify([row('a@toy.test', NONE)])), null, 'an older framework\'s answer has no setting');
+});
+
+test('the Config menu: the entry is always listed, says when the framework needs updating, and every word translated', () => {
   const menu = read('src', 'home', 'configMenu.ts');
-  assert.match(menu, /\.\.\.\(rotation \? \[\{ label: '\$\(sync\) ' \+ t\('Account rotation'\), description: rotationSummary\(rotation\), id: 'rotation' \}\] : \[\]\)/);
+  assert.match(menu, /\{ label: '\$\(sync\) ' \+ t\('Account rotation'\), description: rotation \? rotationSummary\(rotation\) : rotationState\(rotation\) === 'needsUpdate' \? t\('Update the framework to change this\.'\) : '', id: 'rotation' \},/);
+  assert.doesNotMatch(menu, /\.\.\.\(rotation \?/, 'the entry never hides');
+  assert.match(menu, /accountsAskedYet\(\) \}\);/, 'the line waits for the first --availability answer');
+  const rm = menu.slice(menu.indexOf('async function rotationMenu('), menu.indexOf('const elsewhere ='));
+  assert.ok(rm.indexOf("=== 'waiting') await refreshAccounts();") >= 0 && rm.indexOf('await refreshAccounts();') < rm.indexOf('const s = rotationSetting();'), 'not asked yet: asks before deciding');
+  assert.match(rm, /if \(!s\) \{ void vscode\.window\.showInformationMessage\(t\('Update the framework to change this\.'\)\); return; \}/, 'choosing it with no setting says why');
+  assert.match(read('CHANGELOG.md'), /The entry is always shown: with a framework that does not offer the setting, it says the framework needs updating/);
   assert.match(menu, /case 'rotation': \{\s*await rotationMenu\(\);/);
   const body = menu.slice(menu.indexOf('function rotationSummary('), menu.indexOf('/** Human label for the Glass language setting. */'));
   const limit = body.slice(body.indexOf("const key = pick.id as 'fiveHour' | 'sevenDay';"));

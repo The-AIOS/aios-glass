@@ -130,6 +130,18 @@ export function readRotationAnswer(text: string): RotationSetting | null {
   return readRotationRow({ rotation_setting: data });
 }
 
+/**
+ * What the Config menu's Account rotation entry shows. It is always listed, as the AIOS App always shows its rows: a
+ * setting never hides. `setting` when the framework sent one; `needsUpdate` when it did not (no `--availability` at
+ * all, or an answer without the setting): the entry says the framework needs updating; `waiting` until the first
+ * `--availability` answer, so an install that has not been asked yet is never told to update.
+ */
+export function rotationEntry(i: { setting: RotationSetting | null; hasAvailability: boolean; askedYet: boolean }): 'setting' | 'needsUpdate' | 'waiting' {
+  if (i.setting) return 'setting';
+  if (!i.hasAvailability || i.askedYet) return 'needsUpdate';
+  return 'waiting';
+}
+
 export interface RotationChange { fiveHour?: number; sevenDay?: number; enabled?: boolean }
 
 /**
