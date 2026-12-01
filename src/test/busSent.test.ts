@@ -12,7 +12,7 @@ test('Glass records send / spawn / resume text before it types, and only for the
   assert.match(ext, /recordTyped\(text, name, 'send', sendFrom\);[^\n]*\n\s*await sendToSession\(name, text, decision\.pid\);/);
   assert.equal((ext.match(/bus: true/g) || []).length, 2, 'both bus spawn paths (spawn, resume-fallback) are marked');
   assert.match(ext, /await launchResumeSession\(name, sid, prompt, true, settingsToFile\(contract4LaunchArgs\(\{ effort: c4\.effort, advisorModel \}\)\), from\);/, 'the advisor goes as a settings FILE');
-  assert.match(runner, /if \(opts\?\.bus && inlineTask\) recordTyped\(inlineTask, name, 'spawn'\);\s*runNew\(/);
+  assert.match(runner, /if \(opts\?\.bus && inlineTask\) recordTyped\(inlineTask, name, 'spawn'\);\s*return runNew\(/);
   assert.match(runner, /if \(bus && inline\) recordTyped\(inline, name, 'resume', from\);/);
 });
 
@@ -28,9 +28,10 @@ test('contract 4: Glass dead-letters a contract-4 field it cannot honour, naming
   assert.match(ext, /const c4 = contract4Fields\(req as Record<string, unknown>, action\);\s*if \(!c4\.accept\) \{/);
   assert.match(ext, /const c4Launch = \{ effort: c4\.effort, advisorModel: advisorModelFor\(c4\.advisor, c4\.advisorRung\) \};/, 'a spawn honours effort/advisor, like the App (should-fix 9)');
   const runner = fs.readFileSync(path.join(ROOT, 'src', 'rituals', 'runner.ts'), 'utf8');
-  assert.match(runner, /flag \+= `--effort \$\{opts\.effort\} `;/);
-  assert.match(runner, /flag \+= `--advisor \$\{shellQuote\(opts\.advisorModel\)\} `;/);
-  assert.match(runner, /\(frontier\|judgment\|scale\|fast\|mechanical\)/, 'every rung, not only mechanical/judgment');
+  /* Spelled for the terminal's dialect: -Effort / -Advisor in PowerShell (aios-glass#58, spawnShell.test.ts). */
+  assert.match(runner, /flag \+= `\$\{spawnOption\('effort', TYPED_SHELL\)\} \$\{opts\.effort\} `;/);
+  assert.match(runner, /flag \+= `\$\{spawnOption\('advisor', TYPED_SHELL\)\} \$\{shellQuote\(opts\.advisorModel\)\} `;/);
+  assert.doesNotMatch(runner, /frontier\|judgment|judgment\|scale/, 'no rung list of its own: resolve-tier decides (aios-app#230, workerModel.test.ts)');
   assert.equal((ext.match(/await deliverSend\(name, prompt, from(, held)?\);/g) || []).length, 2, 'send and live resume both carry from');
 });
 
@@ -38,7 +39,7 @@ test('send queue: Glass waits for the next idle, in order, superseding, aged —
   const ext = fs.readFileSync(path.join(ROOT, 'src', 'extension.ts'), 'utf8');
   assert.match(ext, /decideSend\(await find\(\), Date\.now\(\) - myQueuedAt, TIMINGS\.QUEUE_CEILING_MS\)/, 'the ceiling runs from the FIRST queue time');
   assert.match(ext, /const turn = queueTurn\(\{ key: myKey, target: sessionKey\(name\), from: sendFrom, queuedAt: myQueuedAt \}, heldSends\(\)\);/);
-  assert.match(ext, /if \(!firstTypedAt\) text = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);/);
+  assert.match(ext, /if \(!firstTypedAt\) \{[\s\S]{0,400}const stamped = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);[\s\S]{0,400}text = over \? deliverText\.text : stamped;/);
   assert.match(ext, /heldMs: Date\.now\(\) - firstTypedAt,/);
   assert.match(ext, /else if \(outcome === 'superseded'\) \{ archiveSuperseded\(held\); \}/, 'a superseded message is archived with what replaced it — not dead-lettered, not silently deleted');
   assert.match(ext, /QUEUE_CEILING_MS 24 h/, 'the README timings say so');

@@ -2,13 +2,15 @@ import { resolveGlassTheme, shouldSyncToWorkbench } from './themeResolve';
 import { resolveBash } from './resolveBash';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { frameworkRoot } from './vault';
+import { claudeConfigDir, claudeJsonPath } from '../agents/claudeDir';
+import { modelOptionsFrom, type ModelOption } from './modelOptions';
 import { claudeLanguageChoice, claudeLanguageSuggestion } from '../core/claudeLanguage';
 import { effectiveLocale } from '../i18n';
 import { parseAvailability, rowsFromUserMd, nextDestination, type AccountRow } from '../core/accounts';
+import { readSwapRule, type SwapRule } from './swapRule';
 
 /**
  * Read/write Claude Code's own global configuration. Glass surfaces these as
@@ -16,8 +18,7 @@ import { parseAvailability, rowsFromUserMd, nextDestination, type AccountRow } f
  * for the signed-in account, `~/.claude/settings.json` for the default model).
  */
 
-const globalSettingsPath = (): string => path.join(os.homedir(), '.claude', 'settings.json');
-const claudeJsonPath = (): string => path.join(os.homedir(), '.claude.json');
+const globalSettingsPath = (): string => path.join(claudeConfigDir(), 'settings.json');
 
 /** The currently signed-in Anthropic account email (from ~/.claude.json). */
 export function currentAnthropicAccount(): string {
@@ -64,7 +65,7 @@ export async function setAutomaticUpdates(on: boolean): Promise<void> {
 export interface RateLimit { email: string; fiveHourPct: number; sevenDayPct: number; max: number; fiveHourResetsAt: number; sevenDayResetsAt: number; }
 export function rateLimit(): RateLimit | undefined {
   try {
-    const d = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'rate-limit-cache.json'), 'utf8'));
+    const d = JSON.parse(fs.readFileSync(path.join(claudeConfigDir(), 'rate-limit-cache.json'), 'utf8'));
     const f = Number(d.five_hour_pct) || 0;
     const s = Number(d.seven_day_pct) || 0;
     return {
@@ -81,7 +82,7 @@ export function rateLimit(): RateLimit | undefined {
 // and a Python, and the Home panel asks on a 2s poll, so the panel reads the last answer and
 // ACCOUNTS_MAX_AGE_MS decides when to ask again, in the background.
 const ACCOUNTS_MAX_AGE_MS = 60_000;
-let accountsCache: { rows: AccountRow[]; error: string; at: number } = { rows: [], error: '', at: 0 };
+let accountsCache: { rows: AccountRow[]; error: string; at: number; rule: SwapRule | null } = { rows: [], error: '', at: 0, rule: null };
 let accountsAsking: Promise<void> | undefined;
 
 function identityScript(): string | undefined {
@@ -113,7 +114,7 @@ export function refreshAccounts(): Promise<void> {
     execFile(bash, [identityScript() as string, 'switch', '--availability'], { timeout: 20_000, windowsHide: true }, (err, out, stderr) => {
       const rows = err ? null : parseAvailability(out);
       accountsCache = rows
-        ? { rows, error: '', at: Date.now() }
+        ? { rows, error: '', at: Date.now(), rule: readSwapRule(out) }
         : { ...accountsCache, error: String(stderr || (err && err.message) || 'unreadable answer').trim().slice(0, 300), at: Date.now() };
       accountsAsking = undefined;
       resolve();
@@ -143,6 +144,20 @@ export function accountRows(): AccountRow[] {
   return accountsCache.rows;
 }
 
+/** Where the framework says to offer the swap, from the last answer; null when it does not say (an older framework). */
+export function swapRule(): SwapRule | null {
+  if (!frameworkHasAvailability()) return null;
+  accountRows();   // a stale answer asks for a new one
+  return accountsCache.rule;
+}
+
+/** After a swap the cached answer still names the old seat as active: ask again now. An ask already
+ *  in flight was started before the swap, so its answer is old too: ask once more after it. */
+export function accountsChanged(): void {
+  const again = (): void => { accountsCache = { ...accountsCache, at: 0 }; void refreshAccounts(); };
+  if (accountsAsking) void accountsAsking.then(again); else again();
+}
+
 /** The account a swap should go to; '' when none can take you. */
 export function nextAccount(): string {
   return nextDestination(accountRows(), currentAnthropicAccount());
@@ -152,19 +167,16 @@ export function anthropicAccounts(): string[] {
   return accountRows().map((r) => r.email);
 }
 
-export interface ModelOption {
-  label: string;
-  value: string;
-}
+export type { ModelOption } from './modelOptions';
 
-/** Curated model choices (latest Claude family) + a clear-to-default option. */
-export const MODEL_OPTIONS: ModelOption[] = [
-  { label: 'Opus 4.8 — 1M context', value: 'claude-opus-4-8[1m]' },
-  { label: 'Opus 4.8', value: 'claude-opus-4-8' },
-  { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },
-  { label: 'Haiku 4.5', value: 'claude-haiku-4-5' },
-  { label: 'Default (clear the override)', value: '' }
-];
+/** The default-model picker's choices (home/modelOptions). From ~/.claude.json only the key
+ *  `additionalModelOptionsCache` is read. */
+export function modelOptions(): ModelOption[] {
+  let extra: unknown;
+  try { extra = (JSON.parse(fs.readFileSync(claudeJsonPath(), 'utf8')) as { additionalModelOptionsCache?: unknown })?.additionalModelOptionsCache; }
+  catch { extra = undefined; }
+  return modelOptionsFrom(extra, currentModel());
+}
 
 export const MODE_OPTIONS = ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'];
 
@@ -462,7 +474,7 @@ export function currentMode(): string {
 /** Pretty label for a model value (falls back to the raw value). */
 export function modelLabel(value: string): string {
   if (!value) return 'default';
-  return MODEL_OPTIONS.find((m) => m.value === value)?.label ?? value;
+  return modelOptions().find((m) => m.value === value)?.label ?? value;
 }
 
 /**

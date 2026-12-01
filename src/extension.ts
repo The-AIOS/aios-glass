@@ -1,7 +1,8 @@
 import { settingsToFile } from './bus/advisorFile';
 import { sweepHandoffDirs } from './bus/handoffDir';
 import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS } from './core/supersede';
-import { resolveSessionName, sessionKey } from './core/nameMatch';
+import { sessionKey } from './core/nameMatch';
+import { busTargetName } from './bus/busTarget';
 import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, type QueuedSend } from './core/sendQueue';
 import { cleanFrom } from './core/contract4';
 import { normalizeVerb as normalizeVerbQ } from './core/busVerbs';
@@ -14,11 +15,12 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
-import { runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude } from './rituals/runner';
+import { runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
 import { normalizeVerb } from './core/busVerbs';
 import { parsePresenceRecord, presenceVerdict, mayRetract } from './core/presence';
 import { addSessionNote, getSessionNotes, deleteSessionNote } from './agents/sessionNotes';
 import { openDailyNote } from './home/calendar';
+import { localIso } from './home/dayOpen';
 import { runFrequentTask, openFrequentMenu, listFrequentTasks } from './tasks/frequent';
 import { listRoutines, runRoutine } from './tasks/routines';
 import { runReports } from './tasks/reports';
@@ -36,16 +38,21 @@ import { openConfigMenu } from './home/configMenu';
 import { TERMINAL_OPTIONS, setTerminalMode, syncGlassToWorkbench, themePref } from './home/config';
 import { createCustom, CreateKind, CREATE_KINDS } from './create/create';
 import { listRunningAgents, listOperatorSessions } from './agents/running';
+import { claudeConfigDir } from './agents/claudeDir';
 import { createAttentionBar } from './agents/attentionBar';
 import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HOLD_SUFFIX,
   INBOX_CONTRACT, claimVerdict, canAdoptHold, parseClaim, shouldReleaseForSibling, shouldWriteDoc,
   TIMINGS, countDeliveries, verifyVerdict, decideAfterVerifyMiss, isDeliverable, maxAttemptsFor,
   triedBy, withTried, fulfillerId, processTreeRoot, type Surface } from './core/sendQueue';
-import { byteLength } from './core/busPayload';
+import { byteLength, needsPointer } from './core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
+import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot } from './home/vault';
+import { modelField, tierField, type WorkerModel } from './core/workerModel';
+import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
+import { startInboxSweep, addresseeRunning, unclaimedReason } from './bus/inboxSweep';
 
 // The AIOS operating manual lives on the website (theme-aware reader + PDF
 // download) at the `#manual` section of the homepage — there is no standalone
@@ -84,6 +91,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source
+  initTabLedger(context);  // which session each terminal last held, so a kill can close a tab an ended session left
 
   /* #22 — the standing "what is waiting on you" counter, and the source of truth for #23's
      jump order. An extension does not own the Dock icon, so the App's badge becomes a
@@ -218,9 +226,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('aios.toggleHome', () => HomeViewProvider.current?.toggleHome()),
 
     vscode.commands.registerCommand('aios.openToday', async () => {
-      const d = new Date();
-      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      await openDailyNote(iso, { forcePreview: true });
+      await openDailyNote(localIso(new Date()), { forcePreview: true });
     }),
 
     vscode.commands.registerCommand('aios.dailyPicker', async () => {
@@ -843,7 +849,7 @@ export function activate(context: vscode.ExtensionContext): void {
       '    { "name": "designer", "task": "design the hero", "tier": "fast" }',
       '',
       '- `task` — optional first prompt. `"model": "<id>"` **or** `"tier": "<rung>"` — optional, routes the worker by cognitive load.',
-      "- **The rung names are not listed here on purpose.** This file used to name a closed set of two, went stale when the ladder grew, and then contradicted the handler beside it — while `CLAUDE.md` points sessions at this file as the protocol's authority. So an agent reading the authority would have concluded the current rungs were invalid. Ask the one table instead: **`~/aios/hooks/resolve-tier --list`** prints every rung and what it resolves to, and `MODEL-ROUTING.md` says what each is *for*. An unknown rung is refused with a dead letter that lists the valid ones, so a guess is safe — it fails loudly rather than falling back.",
+      "- **The rung names are not listed here on purpose.** This file used to name a closed set of two, went stale when the ladder grew, and then contradicted the handler beside it — while `CLAUDE.md` points sessions at this file as the protocol's authority. So an agent reading the authority would have concluded the current rungs were invalid. Ask the one table instead: **`~/aios/hooks/pipeline/resolve-tier --list`** prints every rung and what it resolves to, and `MODEL-ROUTING.md` says what each is *for*. An unknown rung is refused with a dead letter that lists the valid ones, so a guess is safe — it fails loudly rather than falling back.",
       '- A name that is already live is *revealed*, never duplicated.',
       '',
       '**send** — deliver a prompt into a LIVE session:',
@@ -1014,7 +1020,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // we haven't observed.
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   const transcriptFor = (sessionId: string): string | undefined => {
-    const projects = path.join(os.homedir(), '.claude', 'projects');
+    const projects = path.join(claudeConfigDir(), 'projects');
     try {
       for (const d of fs.readdirSync(projects)) {
         const p = path.join(projects, d, `${sessionId}.jsonl`);
@@ -1087,6 +1093,7 @@ export function activate(context: vscode.ExtensionContext): void {
        stamped on, and everything downstream (needle, baseline, provenance) must see that text. */
     let text = deliverText.text;
     let firstTypedAt = 0;
+    let stampDropLogged = false;   // said once per send, not on every pass of a hold
     const MAX_HOLD_MS = TIMINGS.MAX_HOLD_MS;   // protocol value — verification budget AFTER the first type
     const myKey = heldPath ? path.basename(heldPath) : '';
     let myQueuedAt = started;
@@ -1159,7 +1166,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // deliver — but if the target's terminal isn't in THIS window, a sibling window may
       // hold it: report that distinctly so the caller can hand the request back instead of
       // condemning a message another window could have delivered.
-      if (!(await findAgentTerminal(name, decision.pid))) {
+      if (!(await findAgentTerminal(name, decision.pid, 'locate'))) {   // types nothing: the cached table (sendToSession reads fresh)
         log(`spawn-inbox: '${name}' is live but its terminal isn't in this window`);
         return 'no-terminal';
       }
@@ -1174,7 +1181,15 @@ export function activate(context: vscode.ExtensionContext): void {
         log(`spawn-inbox: send → '${name}' — no transcript to verify against, refusing to claim delivery: UNVERIFIED`);
         return 'undeliverable';
       }
-      if (!firstTypedAt) text = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
+      if (!firstTypedAt) {
+        /* The inline-or-pointer decision was made once (spillIfLong). A stamp that would push an
+           inline message past the limit is left off (and said): sendToSession would otherwise
+           re-spill it, typing a pointer while the needle looks for the long text. */
+        const stamped = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
+        const over = needsPointer(stamped) && !needsPointer(deliverText.text);
+        if (over && !stampDropLogged) { stampDropLogged = true; log(`spawn-inbox: send → '${name}' delivered without its queue-age stamp, which would take it past the inline limit`); }
+        text = over ? deliverText.text : stamped;
+      }
       const needleFor = safeNeedle(text);
       /* `started`, not the per-attempt clock: a bound that moves with each retry would reset the
          count mid-flight, which is the same failure as a moving baseline. See countUserTurns-
@@ -1393,7 +1408,7 @@ export function activate(context: vscode.ExtensionContext): void {
            Name the second one precisely — a sibling had its chance and did not take it. */
         const why = tried.includes(myId)
           ? `handed back for a sibling over ${Math.round(TARGET_TTL_MS / 60000)} min ago and no other surface took it`
-          : `addressed to another surface, unclaimed for over ${Math.round(TARGET_TTL_MS / 60000)} min`;
+          : unclaimedReason(String(fresh.surface), ageOf(fsPath), addresseeRunning(String(fresh.surface), pidAlive));
         const h = claimRequest(fsPath);
         if (h) { releaseRequest(h, true, why); }
         return;
@@ -1419,11 +1434,11 @@ export function activate(context: vscode.ExtensionContext): void {
     const written = (typeof req.action === 'string' ? req.action : '').trim().toLowerCase();
     const action = normalizeVerb(req.action);
     if (!name) { releaseRequest(held, true, "missing 'name'"); return; }
-    /* A request addressing a LIVE session (send, kill, resume-to-live) reaches it whatever its name's
-       case: the real registry name is used from here on (shared core/nameMatch, app#58's idea). A
-       spawn creates the name, so it is left as written. */
+    /* A request addressing a LIVE session reaches it by its real registry name (bus/busTarget). */
     if (action === 'send' || action === 'kill' || action === 'resume') {
-      name = resolveSessionName(name, (await listRunningAgents()).map((a) => a.name)) ?? name;
+      const addressed = name;
+      name = busTargetName(action, name, await listRunningAgents());
+      if (action === 'kill' && sessionKey(name) !== sessionKey(addressed)) log(`spawn-inbox: kill '${addressed}' → renamed '${name}'`);
     }
     if (action === 'unknown') {
       releaseRequest(held, true,
@@ -1438,6 +1453,30 @@ export function activate(context: vscode.ExtensionContext): void {
       releaseRequest(held, true, `${c4.field} '${c4.value}' is not valid — ${c4.field === 'effort' ? 'use one of low, medium, high, xhigh, max' : 'use a rung or a model id'}`);
       return;
     }
+    /* The worker's model (aios-app#230), decided before anything launches. `model` and `tier` say
+       what a NEW session runs on, so they are read where one can start: a spawn, and a resume that
+       asked for "fallback":"spawn". A plain resume starts nothing new, so the fields mean nothing
+       to it and are no reason to refuse it. A value that cannot be used is dead-lettered naming
+       the field; a rung is resolved by the framework's resolve-tier, lazily, only on the path
+       that launches. */
+    const wantsModel = action === 'spawn' || (action === 'resume' && req.fallback === 'spawn');
+    const mf = wantsModel ? modelField(req.model) : {};
+    const tf = wantsModel ? tierField(req.tier) : {};
+    const badField = mf.fieldError ?? tf.fieldError;
+    if (badField) { releaseRequest(held, true, badField.reason); return; }
+    /** An explicit model wins over the tier, as in the wrapper. Neither written = nothing asked for:
+     *  launchSpawn then starts the operator's saved model, as the App does. `false` = refused, already dead-lettered. */
+    const workerModel = (): WorkerModel | false => {
+      if (!tf.tier) return { model: mf.model };
+      /* A written tier is always put to the script, even beside a model that wins over it: the
+         wrapper refuses an unknown --tier before it looks at --model, and a rung nobody checked is
+         a rung dropped in silence. */
+      const r = resolveTier(tf.tier);
+      if ('error' in r) { releaseRequest(held, true, r.error); return false; }
+      if (mf.model) return { model: mf.model };
+      log(`spawn-inbox: '${name}' tier ${tf.tier} → ${r.model ?? "the wrapper's pinned model"}`);
+      return r;
+    };
     /* A field only the App implements (cwd, App PR #77) is refused, never ignored: ignoring it
        opened the session in the framework root — silently the wrong folder. */
     const unsupported = unsupportedFieldReason(req as Record<string, unknown>, action);
@@ -1466,12 +1505,14 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       if (action === 'kill') {
         // disposeAgentTerminal = the NON-interactive "kill now": dispose the worker's terminal
-        // (closes the tab, SIGHUPs shell+claude+respawn loop), falling back to spawn-kill only
-        // when it isn't a terminal in this window. NOT killGuardedDispose — that always pops
+        // (closes the tab, SIGHUPs shell+claude+respawn loop); spawn-kill only for a LIVE session
+        // that isn't in a terminal of this window; for one that already ended, the tab it left. NOT killGuardedDispose — that always pops
         // the capture/kill/cancel QuickPick for a human, which would hang a bus request.
-        log(`spawn-inbox: kill '${name}' (dispose terminal)`);
-        await disposeAgentTerminal(name);
-        releaseRequest(held, false);
+        const outcome = await disposeAgentTerminal(name);
+        const report = killReport(name, outcome);
+        log(`spawn-inbox: ${report}`);
+        // A terminal left open because its shell is busy is a kill that did not happen: say so on disk.
+        if (killLeftOpen(outcome)) releaseRequest(held, true, report); else releaseRequest(held, false);
       } else if (action === 'send') {
         const prompt = typeof req.prompt === 'string' ? req.prompt : (typeof req.task === 'string' ? req.task : '');
         if (!prompt) { releaseRequest(held, true, "missing 'prompt'"); return; }
@@ -1541,19 +1582,14 @@ export function activate(context: vscode.ExtensionContext): void {
             + 'Pass "fallback":"spawn" to start a fresh one instead.');
           return;
         }
+        const wm = workerModel();
+        if (!wm) return;
         log(`spawn-inbox: resume '${name}' — no transcript; falling back to spawn as asked`);
-        await launchSpawn(name, prompt, {
-          model: typeof req.model === 'string' ? req.model : undefined,
-          tier: typeof req.tier === 'string' ? req.tier : undefined,
-          bus: true, ...c4Launch,
-        });
-        releaseRequest(held, false);
+        const started = await launchSpawn(name, prompt, { model: wm.model, launcherDefault: wm.launcherDefault, bus: true, ...c4Launch });
+        if (started) releaseRequest(held, false); else releaseRequest(held, true, 'refused before it was typed (see the AIOS Glass log)');
       } else {
-        // default: spawn. Optional model/tier — pick by cognitive load (Calibrate-Don't-Choose);
-        // launchSpawn whitelists them before they touch the command line.
+        // default: spawn. Optional model/tier — pick by cognitive load (Calibrate-Don't-Choose).
         const task = typeof req.task === 'string' ? req.task : '';
-        const model = typeof req.model === 'string' ? req.model : undefined;
-        const tier = typeof req.tier === 'string' ? req.tier : undefined;
         // Collision guard: reveal a live same-name session rather than duplicate it.
         const live = (await listRunningAgents()).find((a) => a.name === name);
         if (live) {
@@ -1561,9 +1597,11 @@ export function activate(context: vscode.ExtensionContext): void {
           log(`spawn-inbox: '${name}' already running — revealed`);
           releaseRequest(held, false); return;
         }
-        log(`spawn-inbox: spawning '${name}'${task ? ' with task' : ''}${model ? ` [model ${model}]` : tier ? ` [tier ${tier}]` : ''}`);
-        await launchSpawn(name, task, { model, tier, bus: true, ...c4Launch });
-        releaseRequest(held, false);
+        const wm = workerModel();
+        if (!wm) return;
+        log(`spawn-inbox: spawning '${name}'${task ? ' with task' : ''}${wm.model ? ` [model ${wm.model}]` : ''}`);
+        const started = await launchSpawn(name, task, { model: wm.model, launcherDefault: wm.launcherDefault, bus: true, ...c4Launch });
+        if (started) releaseRequest(held, false); else releaseRequest(held, true, 'refused before it was typed (see the AIOS Glass log)');   // a refusal is a dead letter, never a silent success
       }
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
@@ -1614,6 +1652,12 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch { /* inbox gone */ }
   }, 5 * 60 * 1000);
   context.subscriptions.push({ dispose: () => clearInterval(holdSweep) });
+  /* And the waiting `*.json` themselves, every minute (The-AIOS/aios-app#218). A request Glass
+     skips because it is addressed to another surface sends no further file event, so without this
+     nothing asks `claimVerdict` again and its `retire` is never reached. Same consume as the
+     watcher: one set of rules, one atomic rename per claim. */
+  const stopInboxSweep = startInboxSweep(spawnInboxDir, (p) => { void consumeSpawnRequest(p); });
+  context.subscriptions.push({ dispose: stopInboxSweep });
   }   // end if (!busDisabled)
 
   // Always-visible reopen button — survives moving the view to the secondary
