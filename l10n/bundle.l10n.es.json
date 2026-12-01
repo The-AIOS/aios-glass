@@ -335,5 +335,9 @@
   "stays on the current account; the button to change account still appears": "sigue en la cuenta actual; el botón para cambiar de cuenta sigue apareciendo",
   "Usage percent at which it rotates, from {min} to {max}. The button to change account appears a little before": "Porcentaje de uso en el que rota, de {min} a {max}. El botón para cambiar de cuenta aparece un poco antes",
   "Use a whole number from {min} to {max}": "Usá un número entero de {min} a {max}",
-  "Could not save account rotation": "No se pudo guardar la rotación de cuentas"
+  "Could not save account rotation": "No se pudo guardar la rotación de cuentas",
+  "AIOS Glass: there is no note for today yet. Planning your day writes it.": "AIOS Glass: todavía no hay nota de hoy. Se escribe al planificar tu día.",
+  "AIOS Glass: there is no note for that day.": "AIOS Glass: ese día no tiene nota.",
+  "Plan your day": "Planear mi día",
+  "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "terminó; su terminal quedó abierto (puede haber algo corriendo en él, o fue renombrado). Consulta el registro de AIOS Glass."
 }

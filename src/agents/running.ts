@@ -1,7 +1,7 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { recordedStart, sameProcessStart, processStartMs } from './procStart';
+import { claudeConfigDir } from './claudeDir';
 
 export interface RunningAgent {
   pid: number;
@@ -34,6 +34,8 @@ export interface RunningAgent {
   /** CLAUDE_CODE_ENTRYPOINT: 'cli' | 'claude-desktop' | 'claude-vscode' | 'remote' for a person;
    *  'sdk-cli' (`claude -p`) | 'sdk-py' | 'sdk-ts' for a program. */
   entrypoint: string;
+  /** Names the session had before it was renamed (the registry's `formerNames`), newest last. */
+  formerNames?: string[];
 }
 
 /**
@@ -58,10 +60,18 @@ export async function listRunningAgents(): Promise<RunningAgent[]> {
   return candidates.filter((_, i) => keep[i]).map((c) => c.agent);
 }
 
+/** app#65: `formerNames` as the registry writes it — strings, or `{ name }` objects; anything else ignored.
+ *  The AIOS App's reader, unchanged. */
+export function formerNamesOf(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v.map((x) => (typeof x === 'string' ? x : x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string' ? (x as { name: string }).name : ''))
+    .map((s) => s.trim()).filter(Boolean);
+}
+
 function listRegistryEntries(): Promise<{ agent: RunningAgent; recorded: number | undefined }[]> {
   return new Promise((resolve) => {
     try {
-      const dir = path.join(os.homedir(), '.claude', 'sessions');
+      const dir = path.join(claudeConfigDir(), 'sessions');
       let files: string[];
       try {
         files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
@@ -99,6 +109,7 @@ function listRegistryEntries(): Promise<{ agent: RunningAgent; recorded: number 
           ...(Number(d?.statusUpdatedAt) > 0 ? { statusUpdatedAt: Number(d.statusUpdatedAt) } : {}),
           kind: String(d?.kind ?? '').trim() || 'interactive',
           entrypoint: String(d?.entrypoint ?? '').trim(),
+          ...(formerNamesOf(d?.formerNames).length ? { formerNames: formerNamesOf(d?.formerNames) } : {}),
         } });
       }
 

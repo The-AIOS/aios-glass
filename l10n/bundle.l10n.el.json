@@ -48,5 +48,9 @@
   "Off": "Ανενεργό",
   "on": "ενεργό",
   "off": "ανενεργό",
-  "currently": "τώρα"
+  "currently": "τώρα",
+  "AIOS Glass: there is no note for today yet. Planning your day writes it.": "AIOS Glass: δεν υπάρχει ακόμη σημείωση για σήμερα. Γράφεται όταν σχεδιάζετε τη μέρα σας.",
+  "AIOS Glass: there is no note for that day.": "AIOS Glass: αυτή η μέρα δεν έχει σημείωση.",
+  "Plan your day": "Πλάνο ημέρας",
+  "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "έχει τερματιστεί· το τερματικό της έμεινε ανοιχτό (ίσως τρέχει κάτι σε αυτό ή μετονομάστηκε). Δείτε το αρχείο καταγραφής του AIOS Glass."
 }
