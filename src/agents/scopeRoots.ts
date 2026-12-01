@@ -68,16 +68,6 @@ export function sessionsUnder(all: readonly { pid: number; sessionId: string }[]
   return ids;
 }
 
-/** Parse a process table into pid → ppid: `pid ppid` rows (ps) or `pid,ppid` rows (Windows). */
-export function parsePidTable(out: string): Map<number, number> {
-  const m = new Map<number, number>();
-  for (const line of String(out).split(/\r?\n/)) {
-    const mm = line.trim().match(/^(\d+)[\s,]+(\d+)$/);
-    if (mm) m.set(Number(mm[1]), Number(mm[2]));
-  }
-  return m;
-}
-
 const realOr = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
 
 /** Framework root + the App's folders + this window's folders (too-broad ones dropped), as real paths, once each. */
