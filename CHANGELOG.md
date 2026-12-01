@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A session started in a terminal you open from Glass shows in the sessions list again, when your editor was itself started from a Claude Code session.** Such an editor hands its terminals that session's variables. In a terminal opened with the New Terminal command, Home's terminal button or the Files view's "open a terminal here", a `claude` then ran as the outer session's child. It kept no transcript and could not be resumed, and it had no entry for the sessions list or the bus. Glass's own session terminals already cleared this. Now every terminal Glass opens removes `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_AGENT_NAME` from what it inherits, as the AIOS App does for its panes. Your shell profile is unchanged (The-AIOS/aios-glass#70).
+
 ### Changed
 - **Windows: if your editor's default terminal is Command Prompt, the terminals Glass opens for sessions now open in PowerShell.** Glass types each session's command for PowerShell, and Command Prompt reads that quoting differently, so a task holding `&` could run a command of its own. Your default terminal stays as it is for the terminals you open; a default of PowerShell or Git Bash is kept for Glass's terminals too. On macOS and Linux, a default shell other than bash, sh, zsh or dash (fish, for example) opens Glass's session terminals in zsh, or bash (The-AIOS/aios-glass#62).
 
