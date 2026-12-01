@@ -44,6 +44,7 @@
   "Use a whole number from {min} to {max}": "Utilisez un nombre entier de {min} à {max}",
   "Could not save account rotation": "Impossible d’enregistrer la rotation des comptes",
   "Update the framework to change this.": "Mettez le framework à jour pour modifier ce réglage.",
+  "could not read the account list": "impossible de lire la liste des comptes",
   "On": "Activé",
   "Off": "Désactivé",
   "on": "activé",

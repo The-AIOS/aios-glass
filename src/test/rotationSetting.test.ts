@@ -60,21 +60,25 @@ test('config changes it only through the framework command, and writes nothing i
 
 test('the entry: the setting when sent; "update the framework" once asked, or with no --availability; nothing before the first answer', () => {
   const s = readRotationSetting(JSON.stringify([row('a@toy.test')]));
-  assert.equal(rotationEntry({ setting: s, hasAvailability: true, askedYet: true }), 'setting');
-  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: true }), 'needsUpdate', 'answered without the setting: an older framework');
-  assert.equal(rotationEntry({ setting: null, hasAvailability: false, askedYet: false }), 'needsUpdate', 'no --availability at all: never asked, still older');
-  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: false }), 'waiting', 'not asked yet: never told to update');
+  assert.equal(rotationEntry({ setting: s, hasAvailability: true, askedYet: true, failed: false }), 'setting');
+  assert.equal(rotationEntry({ setting: s, hasAvailability: true, askedYet: true, failed: true }), 'setting', 'a failed ask after a good one keeps the setting');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: true, failed: false }), 'needsUpdate', 'answered without the setting: an older framework');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: false, askedYet: false, failed: false }), 'needsUpdate', 'no --availability at all: never asked, still older');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: false, failed: false }), 'waiting', 'not asked yet: never told to update');
+  assert.equal(rotationEntry({ setting: null, hasAvailability: true, askedYet: true, failed: true }), 'unreadable', 'from the review: a failed ask (no Git Bash, a timeout) never says to update');
   assert.equal(readRotationSetting(JSON.stringify([row('a@toy.test', NONE)])), null, 'an older framework\'s answer has no setting');
 });
 
 test('the Config menu: the entry is always listed, says when the framework needs updating, and every word translated', () => {
   const menu = read('src', 'home', 'configMenu.ts');
-  assert.match(menu, /\{ label: '\$\(sync\) ' \+ t\('Account rotation'\), description: rotation \? rotationSummary\(rotation\) : rotationState\(rotation\) === 'needsUpdate' \? t\('Update the framework to change this\.'\) : '', id: 'rotation' \},/);
+  assert.match(menu, /\{ label: '\$\(sync\) ' \+ t\('Account rotation'\), description: rotation \? rotationSummary\(rotation\) : rotationNoSetting\(rotationState\(rotation\)\), id: 'rotation' \},/);
+  assert.match(menu, /state === 'unreadable' \? t\('could not read the account list'\) : state === 'needsUpdate' \? t\('Update the framework to change this\.'\) : ''/, 'a failed ask says so, not "update"');
+  assert.match(menu, /failed: !!accountsError\(\) \}\);/, 'the failure comes from the last ask');
   assert.doesNotMatch(menu, /\.\.\.\(rotation \?/, 'the entry never hides');
-  assert.match(menu, /accountsAskedYet\(\) \}\);/, 'the line waits for the first --availability answer');
+  assert.match(menu, /askedYet: accountsAskedYet\(\),/, 'the line waits for the first --availability answer');
   const rm = menu.slice(menu.indexOf('async function rotationMenu('), menu.indexOf('const elsewhere ='));
   assert.ok(rm.indexOf("=== 'waiting') await refreshAccounts();") >= 0 && rm.indexOf('await refreshAccounts();') < rm.indexOf('const s = rotationSetting();'), 'not asked yet: asks before deciding');
-  assert.match(rm, /if \(!s\) \{ void vscode\.window\.showInformationMessage\(t\('Update the framework to change this\.'\)\); return; \}/, 'choosing it with no setting says why');
+  assert.match(rm, /if \(!s\) \{ void vscode\.window\.showInformationMessage\(rotationNoSetting\(rotationState\(s\)\) \|\| t\('Update the framework to change this\.'\)\); return; \}/, 'choosing it with no setting says why');
   assert.match(read('CHANGELOG.md'), /The entry is always shown: with a framework that does not offer the setting, it says the framework needs updating/);
   assert.match(menu, /case 'rotation': \{\s*await rotationMenu\(\);/);
   const body = menu.slice(menu.indexOf('function rotationSummary('), menu.indexOf('/** Human label for the Glass language setting. */'));

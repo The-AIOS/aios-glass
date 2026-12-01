@@ -45,6 +45,7 @@
   "Use a whole number from {min} to {max}": "Χρησιμοποιήστε έναν ακέραιο από {min} έως {max}",
   "Could not save account rotation": "Δεν ήταν δυνατή η αποθήκευση της εναλλαγής λογαριασμών",
   "Update the framework to change this.": "Ενημέρωσε το framework για να το αλλάξεις.",
+  "could not read the account list": "δεν ήταν δυνατή η ανάγνωση της λίστας λογαριασμών",
   "On": "Ενεργό",
   "Off": "Ανενεργό",
   "on": "ενεργό",

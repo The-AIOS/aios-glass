@@ -44,6 +44,7 @@
   "Use a whole number from {min} to {max}": "Use a whole number from {min} to {max}",
   "Could not save account rotation": "Could not save account rotation",
   "Update the framework to change this.": "Update the framework to change this.",
+  "could not read the account list": "could not read the account list",
   "On": "On",
   "Off": "Off",
   "on": "on",

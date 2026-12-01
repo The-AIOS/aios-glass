@@ -64,13 +64,17 @@ export async function askClaudeLanguage(): Promise<void> {
    framework, changed only through its own command (setRotation). Glass stores nothing. The AIOS App shows the same rows in
    its Settings. A value set on the computer outside Glass wins over the stored one: shown, not editable. The entry is
    always listed, as the App always shows its rows: with an older framework it says the framework needs updating. */
-function rotationState(s: RotationSetting | null): 'setting' | 'needsUpdate' | 'waiting' {
-  return rotationEntry({ setting: s, hasAvailability: frameworkHasAvailability(), askedYet: accountsAskedYet() });
+function rotationState(s: RotationSetting | null): 'setting' | 'needsUpdate' | 'waiting' | 'unreadable' {
+  return rotationEntry({ setting: s, hasAvailability: frameworkHasAvailability(), askedYet: accountsAskedYet(), failed: !!accountsError() });
 }
 function rotationSummary(s: RotationSetting): string {
   return t('{state} · 5-hour limit {five} % · weekly limit {seven} %')
     .replace('{state}', s.enabled.value ? t('on') : t('off'))
     .replace('{five}', String(s.fiveHour.value)).replace('{seven}', String(s.sevenDay.value));
+}
+/* With no setting: why, in the operator's words. A failed ask is not an older framework (review). */
+function rotationNoSetting(state: 'setting' | 'needsUpdate' | 'waiting' | 'unreadable'): string {
+  return state === 'unreadable' ? t('could not read the account list') : state === 'needsUpdate' ? t('Update the framework to change this.') : '';
 }
 async function saveRotation(change: RotationChange): Promise<void> {
   const r = await setRotation(change);
@@ -83,7 +87,7 @@ async function rotationMenu(): Promise<void> {
   /* Not asked yet: ask once before deciding, so the framework is never called old for an answer that has not come. */
   if (rotationState(rotationSetting()) === 'waiting') await refreshAccounts();
   const s = rotationSetting();
-  if (!s) { void vscode.window.showInformationMessage(t('Update the framework to change this.')); return; }
+  if (!s) { void vscode.window.showInformationMessage(rotationNoSetting(rotationState(s)) || t('Update the framework to change this.')); return; }
   const elsewhere = t('set on this computer outside Glass');
   const items: (vscode.QuickPickItem & { id: string })[] = [
     { label: '$(sync) ' + t('Rotate accounts automatically'), description: s.enabled.source === 'environment' ? elsewhere : (s.enabled.value ? t('on') : t('off')), id: 'auto' },
@@ -181,7 +185,7 @@ export async function openConfigMenu(): Promise<void> {
     ...(multiAccount ? [{ label: (accountsBroken ? '$(warning) ' : '$(arrow-swap) ') + t('Swap account'), description: accountsBroken ? t('could not read the account list') : currentAnthropicAccount(), id: 'swap' }] : []),
     { label: '$(account) ' + t('Login'), description: account, id: 'login' },
     // #430: the framework's rotation setting, always listed; an older framework has no command to change it, and says so.
-    { label: '$(sync) ' + t('Account rotation'), description: rotation ? rotationSummary(rotation) : rotationState(rotation) === 'needsUpdate' ? t('Update the framework to change this.') : '', id: 'rotation' },
+    { label: '$(sync) ' + t('Account rotation'), description: rotation ? rotationSummary(rotation) : rotationNoSetting(rotationState(rotation)), id: 'rotation' },
     { label: '$(sign-out) ' + t('Logout'), id: 'logout' },
     { label: '$(info) ' + t('Auth status'), id: 'status' },
     // ── Help ──
