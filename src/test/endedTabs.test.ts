@@ -177,7 +177,7 @@ test('a binding the ledger already holds is refreshed from the cache, with no fr
 
 test('the feed reads a fresh table only when a new binding needs it, and records only what bindingsToRecord allows', () => {
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
-  assert.match(runner, /const fresh = process\.platform === 'win32' && needsFreshRead\(cands, tabLedger\) \? await readPpidTable\(\) : ppidOf;\s*\n\s*for \(const c of bindingsToRecord\(cands, tabLedger, fresh, ancestorsOf\)\) rememberTab\(/);
+  assert.match(runner, /const fresh = process\.platform === 'win32' && needsFreshRead\(cands, tabLedger\) \? await readPpidTable\(\) : ppidOf;\s*\n(?:\s*\/\*[\s\S]*?\*\/\s*\n\s*if \(fresh !== ppidOf\) primePpidTable\(fresh\);\s*\n)?\s*for \(const c of bindingsToRecord\(cands, tabLedger, fresh, ancestorsOf\)\) rememberTab\(/);
   const feed = runner.slice(runner.indexOf('export async function noteLiveSessions('), runner.indexOf('\n}\n', runner.indexOf('export async function noteLiveSessions(')));
   assert.equal([...feed.matchAll(/rememberTab\(/g)].length, 1, 'no other path in the feed records a binding');
 });

@@ -28,7 +28,7 @@ import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
 import { quoteFor, spawnOption, typedShellFor } from '../core/spawnShell';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
-import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable } from '../agents/ppidTable';
+import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable, primePpidTable } from '../agents/ppidTable';
 
 /**
  * The core "glass" mechanic: a click launches an existing AIOS command via
@@ -306,6 +306,9 @@ export async function noteLiveSessions(agents: readonly { name: string; pid: num
   /* #63: a new or changed binding is confirmed by a fresh table before it is recorded (bindingsToRecord).
      On macOS and Linux ppidTable is already fresh, so the same table serves. */
   const fresh = process.platform === 'win32' && needsFreshRead(cands, tabLedger) ? await readPpidTable() : ppidOf;
+  /* The fresh read becomes the cached table, so a binding it refuted is not offered (and rescanned) again on every tick
+     until the old cache expires (from the review). */
+  if (fresh !== ppidOf) primePpidTable(fresh);
   for (const c of bindingsToRecord(cands, tabLedger, fresh, ancestorsOf)) rememberTab(c.shellPid, { name: c.name, sessionId: c.sessionId, tabName: c.tabName });
 }
 
