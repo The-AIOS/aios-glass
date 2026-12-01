@@ -2,7 +2,7 @@
 
 AIOS Glass auto-publishes to **[Open VSX](https://open-vsx.org)** (the registry Antigravity / VS Code-OSS use). Once a teammate has installed Glass *from Open VSX*, every tagged release **auto-updates on their IDE** — they do nothing.
 
-The publish is automated by [`.github/workflows/publish.yml`](.github/workflows/publish.yml): it fires on any `vX.Y.Z` tag (or a manual run) and pushes the build to Open VSX.
+The publish is automated by [`.github/workflows/publish.yml`](.github/workflows/publish.yml): it fires on any `vX.Y.Z` tag (or a manual run of that tag) and pushes the build to Open VSX.
 
 ---
 
@@ -59,7 +59,7 @@ If the first trusted publish fails, the run says why (most often a field in the 
 
 > The tag is just the trigger; the version that actually publishes is whatever `package.json` says — keep the tag and `package.json` version in sync.
 
-**Manual run:** Actions tab → *Publish to Open VSX* → *Run workflow* from `main` (uses the current `package.json` version; other branches are refused, and the run waits for the owner's approval). Useful for the very first publish after setup.
+**Manual run:** Actions tab → *Publish to Open VSX* → *Run workflow*, choosing the `vX.Y.Z` **tag** (not a branch) in *Use workflow from*. Both jobs run only for a `v*` tag (`if: startsWith(github.ref, 'refs/tags/v')`), so a run from `main` or any branch builds and publishes nothing; the run still waits for the owner's approval. Useful to retry a tag whose publish failed, or for the very first publish after setup.
 
 ---
 

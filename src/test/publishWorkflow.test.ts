@@ -33,6 +33,13 @@ test('two jobs: build makes the package, publish (needs build) publishes it', ()
   assert.doesNotMatch(y, /pull_request/);
 });
 
+test('both jobs run only from a v* tag: a manual run from main neither builds nor publishes', () => {
+  const y = wf();
+  for (const name of ['build', 'publish']) {
+    assert.match(code(job(y, name)), /\n {4}if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n/, `${name} is gated on a v* tag`);
+  }
+});
+
 test('the build job runs the third-party code with nothing to publish with', () => {
   const b = code(job(wf(), 'build'));
   assert.match(b, /\n {4}permissions:\n {6}contents: read\n/, 'a read-only token');
