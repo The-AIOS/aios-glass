@@ -12,3 +12,4 @@ PUBLISHING.md
 .vscodeignore
 scripts/**
 out/test/**
+tools/**
