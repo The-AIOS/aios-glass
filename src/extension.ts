@@ -47,6 +47,7 @@ import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HO
 import { byteLength, needsPointer } from './core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
+import { initOperatorScope } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot } from './home/vault';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
@@ -91,6 +92,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source
+  initOperatorScope();     // which sessions are the operator's: the App's scope, per window
   initTabLedger(context);  // which session each terminal last held, so a kill can close a tab an ended session left
 
   /* #22 — the standing "what is waiting on you" counter, and the source of truth for #23's
@@ -640,7 +642,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('aiosGlass.frameworkPath') || e.affectsConfiguration('aiosGlass.showHints') || e.affectsConfiguration('aiosGlass.showNudges') || e.affectsConfiguration('aiosGlass.theme') || e.affectsConfiguration('aiosGlass.showMemory') || e.affectsConfiguration('aiosGlass.showWeekNumbers')) HomeViewProvider.current?.refresh();
+      if (e.affectsConfiguration('aiosGlass.frameworkPath') || e.affectsConfiguration('aiosGlass.showHints') || e.affectsConfiguration('aiosGlass.showNudges') || e.affectsConfiguration('aiosGlass.theme') || e.affectsConfiguration('aiosGlass.showMemory') || e.affectsConfiguration('aiosGlass.showWeekNumbers') || e.affectsConfiguration('aiosGlass.sessionScope')) HomeViewProvider.current?.refresh();
       // Editor theme changed (⌘K⌘T or OS auto-detect) → if it's an AIOS theme, flip Glass to match.
       if (e.affectsConfiguration('workbench.colorTheme')) void syncGlassToWorkbench();
     }),

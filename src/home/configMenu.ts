@@ -15,6 +15,7 @@ import {
   autoReveal, setAutoReveal,
   showMemory, setShowMemory,
   showWeekNumbers, setShowWeekNumbers,
+  sessionScope, setSessionScope, SessionScopeChoice,
   currentLanguage, setLanguage, GlassLang,
   openNotesIn, setOpenNotesIn, OpenNotesMode
 } from './config';
@@ -23,6 +24,9 @@ import { launchClaude, launchInSession, launchAccountSwap } from '../rituals/run
 import { HomeViewProvider } from './homePanel';
 import { t } from '../i18n';
 import { getClaudeLanguage, setClaudeLanguage } from './config';
+
+/* Which sessions are listed (aiosGlass.sessionScope), as the cog shows it. */
+const sessionScopeLabel = (v: SessionScopeChoice): string => (v === 'app' ? t("The App's scope") : t('All'));
 
 /* Claude's language, as its own choice (App parity, 0.17.0): "the language you write in" (no value) or one language. */
 const CLAUDE_LANGS: ReadonlyArray<{ value: string | null; label: string }> = [
@@ -105,6 +109,7 @@ export async function openConfigMenu(): Promise<void> {
     { label: '$(terminal) ' + t('Terminal mode'), description: currentTerminalMode(), id: 'terminal' },
     { label: '$(trash) ' + t('Kill behavior'), description: vscode.workspace.getConfiguration('aiosGlass').get<string>('killBehavior', 'ask'), id: 'killbehavior' },
     { label: '$(bell) ' + t('Session alerts'), description: vscode.workspace.getConfiguration('aiosGlass').get<string>('attention', 'banner'), id: 'attention' },
+    { label: '$(list-tree) ' + t('Sessions listed'), description: sessionScopeLabel(sessionScope()), id: 'sessionscope' },
     { label: '$(list-flat) ' + t('Native terminal tabs'), description: shownHidden(nativeTabsEnabled()), id: 'nativetabs' },
     { label: '$(broadcast) ' + t('Remote control'), description: onOff(remoteControlOn()), id: 'remote' },
     { label: '$(sync) ' + t('Automatic updates'), description: onOff(automaticUpdates()), id: 'autoupdate' },
@@ -290,6 +295,19 @@ export async function openConfigMenu(): Promise<void> {
         { title: `${t('Session alerts')} — ${t('currently')} ${cfg.get<string>('attention', 'banner')}` }
       );
       if (choice) { await cfg.update('attention', choice.value, vscode.ConfigurationTarget.Global); }
+      return;
+    }
+    /* Which sessions Home, the bell, the picker and "Close sessions" list. `all` is what Glass always
+       listed; `app` is the AIOS App's rule, per window, so the two surfaces count the same. */
+    case 'sessionscope': {
+      const choice = await vscode.window.showQuickPick(
+        [
+          { label: '$(list-unordered) ' + t('All'), description: t('every session that is not headless or background, in every window'), value: 'all' as SessionScopeChoice },
+          { label: '$(window) ' + t("The App's scope"), description: t("per window: this window's terminals and folders, your primaries, sessions the inbox messaged, and the framework and App folders"), value: 'app' as SessionScopeChoice },
+        ],
+        { title: `${t('Sessions listed')} — ${t('currently')} ${sessionScopeLabel(sessionScope())}` }
+      );
+      if (choice) await setSessionScope(choice.value);
       return;
     }
     case 'remote': {
