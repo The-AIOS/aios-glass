@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Account rotation in the cog menu.** Where the quota watcher rotates (the 5-hour and weekly limits, 50 to 98 %) and whether it rotates on its own are now one setting kept by the framework (The-AIOS/aios#430). The cog menu shows it under Account and changes it through the framework's own command, as the AIOS App does in Settings; Glass stores nothing. A value set on the computer outside Glass is shown, not editable. The entry is always shown: with a framework that does not offer the setting, it says the framework needs updating, and choosing it says so again.
+
 ### Changed
 - **Glass can list the same sessions as the AIOS App.** A new cog choice, *Sessions listed* (`aiosGlass.sessionScope`): `all` (the default) keeps listing every session that is not headless or background, as before; `app` makes Home, the attention bell, the session picker and "Close sessions" show a session only when it is yours by the App's rule: it runs in a terminal of this window, or it is a primary session from `USER.md`, or the inbox messaged it in the last 14 days, or it runs inside the framework, one of the App's workspace folders, or a folder open in this window. With `app`, a Claude session started elsewhere (in another terminal app inside `~/code/x`, or by a script or a build session) no longer appears or rings the bell. What is shared shows in every window; each window adds its own terminals and folders, so two windows with different folders can count differently. The inbox (`send`, `kill`, `resume`) still reaches every session. A session of the editor's own Claude extension has no terminal, so it counts only through the other rules (as in the App). Part of The-AIOS/aios-app#226.
 
