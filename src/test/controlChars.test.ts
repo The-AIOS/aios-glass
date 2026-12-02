@@ -10,8 +10,8 @@ import { hasControlChar, needsPointer } from '../core/busPayload';
 
 test('spawn and resume move a task with a control character to a file', () => {
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
-  assert.match(runner, /if \(taskText && \(hasControlChar\(taskText\) \|\| taskText\.length > 240\)\) \{/, 'spawn');
-  assert.match(runner, /if \(text && \(hasControlChar\(text\) \|\| text\.length > 240\)\) \{/, 'resume');
+  assert.match(runner, /if \(taskText && \(hasControlChar\(taskText\) \|\| taskText\.length > 240 \|\| splitsAsNativeArg\(taskText, typedShell\(\), process\.platform\)\)\) \{/, 'spawn');
+  assert.match(runner, /if \(text && \(hasControlChar\(text\) \|\| text\.length > 240 \|\| splitsAsNativeArg\(text, typedShell\(\), process\.platform\)\)\) \{/, 'resume');
   assert.doesNotMatch(runner, /\/\[\\r\\n\]\/\.test\(/, 'no narrower check is left');
 });
 
@@ -44,7 +44,9 @@ test('nothing Glass types into a terminal carries a control character; names mus
   assert.match(body('export async function launchSpawn(name: string'), /if \(!WORKER_NAME\.test\(name\)\) \{/);
   assert.match(body('export async function launchPrimary(name: string)'), /if \(!\/\^\[A-Za-z0-9\._-\]\+\$\/\.test\(name\)\) \{/);
   assert.match(runner, /const WORKER_NAME = \/\^\[A-Za-z0-9_\]\[A-Za-z0-9_-\]\*\$\/;/);
-  assert.match(runner, /--name \$\{shellQuote\(name\)\} \$\{shellQuote\(prompt\)\}/, 'askAios quotes its name');
+  /* askAios: its line is launchCmd's askCmd, which quotes the name and the prompt for the terminal (aios-glass#62). */
+  assert.match(runner, /runNew\(askCmd\(claudeBin\(\), name, inline, taskFile, shell\)/, 'askAios quotes its name');
+  assert.match(fs.readFileSync('src/bus/launchCmd.ts', 'utf8'), /--name \$\{quoteFor\(name, shell\)\} \$\{quoteFor\(prompt, shell\)\}/);
   const WORKER_NAME = new RegExp(/const WORKER_NAME = \/(.*?)\/;/.exec(runner)![1]);   // the rule as written in runner.ts
   for (const bad of ['w\u0015touch x\rz', 'x$(id)', 'a b', 'a;b', '', '-x', '--help']) assert.equal(WORKER_NAME.test(bad), false, JSON.stringify(bad));
   for (const ok of ['aios-app', 'content_writer', 'Lawyer2']) assert.ok(WORKER_NAME.test(ok), ok);

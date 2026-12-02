@@ -1,0 +1,8 @@
+{
+  "name": "aios-glass-release-ovsx",
+  "private": true,
+  "description": "Pinned ovsx for the publish workflow, installed with npm ci --ignore-scripts from the committed lockfile (#50).",
+  "dependencies": {
+    "ovsx": "1.4.0"
+  }
+}

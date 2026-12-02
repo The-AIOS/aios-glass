@@ -38,7 +38,7 @@ import { openConfigMenu } from './home/configMenu';
 import { TERMINAL_OPTIONS, setTerminalMode, syncGlassToWorkbench, themePref } from './home/config';
 import { createCustom, CreateKind, CREATE_KINDS } from './create/create';
 import { listRunningAgents, listOperatorSessions } from './agents/running';
-import { claudeConfigDir } from './agents/claudeDir';
+import { claudeConfigDir, claudeDirForDocs } from './agents/claudeDir';
 import { createAttentionBar } from './agents/attentionBar';
 import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HOLD_SUFFIX,
   INBOX_CONTRACT, claimVerdict, canAdoptHold, parseClaim, shouldReleaseForSibling, shouldWriteDoc,
@@ -47,6 +47,7 @@ import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HO
 import { byteLength, needsPointer } from './core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
+import { initOperatorScope } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot } from './home/vault';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
@@ -91,6 +92,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source
+  initOperatorScope();     // which sessions are the operator's: the App's scope, per window
   initTabLedger(context);  // which session each terminal last held, so a kill can close a tab an ended session left
 
   /* #22 — the standing "what is waiting on you" counter, and the source of truth for #23's
@@ -640,7 +642,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('aiosGlass.frameworkPath') || e.affectsConfiguration('aiosGlass.showHints') || e.affectsConfiguration('aiosGlass.showNudges') || e.affectsConfiguration('aiosGlass.theme') || e.affectsConfiguration('aiosGlass.showMemory') || e.affectsConfiguration('aiosGlass.showWeekNumbers')) HomeViewProvider.current?.refresh();
+      if (e.affectsConfiguration('aiosGlass.frameworkPath') || e.affectsConfiguration('aiosGlass.showHints') || e.affectsConfiguration('aiosGlass.showNudges') || e.affectsConfiguration('aiosGlass.theme') || e.affectsConfiguration('aiosGlass.showMemory') || e.affectsConfiguration('aiosGlass.showWeekNumbers') || e.affectsConfiguration('aiosGlass.sessionScope')) HomeViewProvider.current?.refresh();
       // Editor theme changed (⌘K⌘T or OS auto-detect) → if it's an AIOS theme, flip Glass to match.
       if (e.affectsConfiguration('workbench.colorTheme')) void syncGlassToWorkbench();
     }),
@@ -833,6 +835,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // written by the component that implements the handler, refreshed on every activation, so
   // the doc can never drift from the dispatch below. Not a *.json file → the watcher ignores it.
   try {
+    /* Claude Code's folder as it is on THIS machine: CLAUDE_CONFIG_DIR moves the registry and the
+       transcripts, and an agent following ~/.claude would read the wrong ones (aios-glass#62). */
+    const cc = claudeDirForDocs();
     const readme = [
       '# The AIOS spawn-inbox — the command bus',
       '',
@@ -877,7 +882,7 @@ export function activate(context: vscode.ExtensionContext): void {
       '    { "action": "resume", "name": "designer", "prompt": "pick up the hero work" }',
       '',
       '- `spawn` gives you a fresh **something**; `resume` gives you back the same **someone** — its memory of the work, the corrections it absorbed, the shape of the thing you were building. Reach for it whenever a closed session has context worth more than a clean start.',
-      '- The name is resolved from the transcripts on disk (`~/.claude/projects/*/*.jsonl`), not the live session registry — the registry only holds RUNNING sessions, and a closed one is the only kind this verb is for. A session that renamed itself resolves by its **latest** name.',
+      `- The name is resolved from the transcripts on disk (\`${cc}/projects/*/*.jsonl\`), not the live session registry — the registry only holds RUNNING sessions, and a closed one is the only kind this verb is for. A session that renamed itself resolves by its **latest** name.`,
       '- **Already running?** It is revealed and your `prompt` is delivered into it, exactly as `send` would. Resuming a live session would give one identity two processes.',
       '- **Any age.** A name is found however old its session is: an index of every transcript, not a count of the newest ones. If a session was renamed, its latest name is the one that counts. An OLD name is refused with a dead letter that names the current one; it is never reopened under the old name (its terminal and tab would disagree, and messages to either would be lost).',
       '- **Nothing to resume?** A dead letter naming the session — never a silent spawn. Add `"fallback": "spawn"` to opt into starting a fresh one instead:',
@@ -962,7 +967,7 @@ export function activate(context: vscode.ExtensionContext): void {
       '',
       'The session registry is the **only** truth. One file per pid:',
       '',
-      '    ls ~/.claude/sessions/*.json    # each: { "name", "pid", "status", "sessionId", "cwd" }',
+      `    ls ${cc}/sessions/*.json    # each: { "name", "pid", "status", "sessionId", "cwd" }`,
       '',
       'Do **not** use `pgrep`, and do **not** trust a terminal tab title: a **resumed** session keeps whatever its tab was called, so matching by process or tab name silently fails and the session looks dead when it is not. Glass resolves the target by **pid → process ancestry**.',
       '',
@@ -973,7 +978,7 @@ export function activate(context: vscode.ExtensionContext): void {
       '## Gotchas (each one cost a real bug)',
       '',
       '- Keep `prompt` on **one line** — multi-line text is typed into a terminal as multiple Enters.',
-      '- The file disappearing means the surface **picked it up**, not that the work succeeded. To verify what a session actually did, read its transcript: `~/.claude/projects/*/<sessionId>.jsonl` (`sessionId` comes from its registry file).',
+      `- The file disappearing means the surface **picked it up**, not that the work succeeded. To verify what a session actually did, read its transcript: \`${cc}/projects/*/<sessionId>.jsonl\` (\`sessionId\` comes from its registry file).`,
       "- **`send` to a BUSY session is not instant, by necessity — and your request file IS the queue.** Delivering into a session that is mid-turn *drops the text* (it never reaches the input and is never queued), so Glass reads the target's `status` first and **waits**. While it waits, your request is not deleted — it's renamed to `<name>.json.holding`, so a message survives an IDE reload instead of evaporating, and it is removed only once delivery is **verified** as a real turn in the target's transcript. Watch the *AIOS Glass* output channel: `delivered + VERIFIED ✓`, or `NOT DELIVERED`/`NOT VERIFIED` — in which case the request is left as `<name>.json.undelivered` for you to inspect or re-drop. Glass will **never** deliver into a busy session as a last resort: that is a guaranteed silent loss, not a best effort. Building another fulfiller? Copy this shape — status-gate, keep the file until verified, never force-deliver.",
       '- **Glass-specific:** `send` / `kill` reach terminals in the Glass window that consumed the request; with several IDE windows open, whichever wins the race acts. (Co-installed with the App, whichever surface picks the file up is the one that acts — the App defers this doc to Glass, but not the requests.)',
       '- For `send` / `kill`, `name` must match a **live** registry name. Malformed or name-less requests are ignored (logged to the *AIOS Glass* output channel).',

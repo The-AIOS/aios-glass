@@ -36,16 +36,19 @@ test('formerNames reads strings or { name } objects, and ignores anything else',
 
 test('the registry reader carries formerNames', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'glass-former-'));
-  const prev = process.env.HOME;
+  /* os.homedir() reads USERPROFILE on Windows, HOME elsewhere: point both at the fixture, or the
+     reader looks in the runner's real home (found by the Windows lane, aios-glass#64). */
+  const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   try {
     fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', 'sessions', `${process.pid}.json`),
       JSON.stringify({ pid: process.pid, name: 'renamed-now', formerNames: ['before', { name: 'earlier' }], sessionId: 's' }));
     process.env.HOME = home;
+    process.env.USERPROFILE = home;
     const seen = await listRunningAgents();
     assert.deepEqual(seen.map((a) => [a.name, a.formerNames]), [['renamed-now', ['before', 'earlier']]]);
   } finally {
-    if (prev === undefined) delete process.env.HOME; else process.env.HOME = prev;
+    for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

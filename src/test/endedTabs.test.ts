@@ -2,6 +2,7 @@
    which session each terminal last held — never by a name (The-AIOS/aios-glass#40). */
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import { killPlan, killReport, killLeftOpen, noteTab, pruneLedger, tabsLeftBy, childrenOf, runningIn, renamedTabs, retitleTab, type TabLedger } from '../rituals/endedTabs';
 import { parsePpidTable } from '../rituals/terminalMatch';
 import { readTtyTable } from '../agents/ppidTable';
@@ -142,4 +143,41 @@ test('a bus kill that left a terminal open is a dead letter on disk, naming why'
   assert.match(kill, /if \(killLeftOpen\(outcome\)\) releaseRequest\(held, true, report\); else releaseRequest\(held, false\);/);
   const left = { did: 'closed-left' as const, closed: 0, busy: [{ shellPid: 9, running: [10] }], renamed: [] };
   assert.equal(killLeftOpen(left), true, 'a busy shell left open counts as not done');
+});
+
+/* #63: the ledger feed reads a table that can be 15 s old on Windows. A pid reused since is still listed
+   under its old parent, so an idle operator terminal could be recorded as an ended session's tab, which
+   a later kill closes. A new binding is recorded only when a fresh table confirms it. */
+test('a new binding seen only in a stale table is not recorded; a fresh table decides', () => {
+  const { bindingsToRecord, needsFreshRead } = require('../rituals/endedTabs') as typeof import('../rituals/endedTabs');
+  const { ancestorsOf } = require('../rituals/terminalMatch') as typeof import('../rituals/terminalMatch');
+  // Cached: pid 700 (once a git run under the operator's shell A=100) is listed under A.
+  // Fresh: 700 is now a claude session under shell B=200.
+  const stale = new Map([[100, 1], [700, 100], [200, 1]]);
+  const fresh = new Map([[100, 1], [200, 1], [700, 200]]);
+  const cand = { pid: 700, name: 'worker', sessionId: 's-1', shellPid: [...ancestorsOf(700, stale)].includes(100) ? 100 : 0 };
+  assert.equal(cand.shellPid, 100, 'control: the stale table ties the session to the operator\'s terminal');
+  assert.equal(needsFreshRead([cand], {}), true, 'a binding the ledger does not hold asks for a fresh read');
+  assert.deepEqual(bindingsToRecord([cand], {}, fresh, ancestorsOf), [], 'the fresh table refutes it: nothing recorded');
+  assert.deepEqual(bindingsToRecord([cand], {}, new Map(), ancestorsOf), [], 'an unreadable fresh table confirms nothing');
+  const real = { pid: 700, name: 'worker', sessionId: 's-1', shellPid: 200 };
+  assert.deepEqual(bindingsToRecord([real], {}, fresh, ancestorsOf), [real], 'the true binding is confirmed and recorded');
+});
+
+test('a binding the ledger already holds is refreshed from the cache, with no fresh read', () => {
+  const { bindingsToRecord, needsFreshRead } = require('../rituals/endedTabs') as typeof import('../rituals/endedTabs');
+  const { ancestorsOf } = require('../rituals/terminalMatch') as typeof import('../rituals/terminalMatch');
+  const ledger = { '200': { name: 'worker', sessionId: 's-1', tabName: 'worker' } } as never;
+  const held = { pid: 700, name: 'worker', sessionId: 's-1', shellPid: 200 };
+  assert.equal(needsFreshRead([held], ledger), false);
+  assert.deepEqual(bindingsToRecord([held], ledger, new Map(), ancestorsOf), [held]);
+  const moved = { ...held, name: 'other' };
+  assert.equal(needsFreshRead([moved], ledger), true, 'a changed name is a new binding');
+});
+
+test('the feed reads a fresh table only when a new binding needs it, and records only what bindingsToRecord allows', () => {
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  assert.match(runner, /const fresh = process\.platform === 'win32' && needsFreshRead\(cands, tabLedger\) \? await readPpidTable\(\) : ppidOf;\s*\n(?:\s*\/\*[\s\S]*?\*\/\s*\n\s*if \(fresh !== ppidOf\) primePpidTable\(fresh\);\s*\n)?\s*for \(const c of bindingsToRecord\(cands, tabLedger, fresh, ancestorsOf\)\) rememberTab\(/);
+  const feed = runner.slice(runner.indexOf('export async function noteLiveSessions('), runner.indexOf('\n}\n', runner.indexOf('export async function noteLiveSessions(')));
+  assert.equal([...feed.matchAll(/rememberTab\(/g)].length, 1, 'no other path in the feed records a binding');
 });

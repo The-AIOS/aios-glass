@@ -47,6 +47,18 @@ export function cachedPpidTable(mustHold: readonly number[], read: () => Promise
   return winTable.p;
 }
 
+/**
+ * Keep a table a caller just read fresh (readPpidTable) as the cached one, so the next readers reuse it instead
+ * of scanning again. The tab ledger's feed reads fresh to confirm a new binding (#63); when that fresh table
+ * refutes the binding, the old cached table would offer the same candidate on every 3-second tick until it
+ * expired, each tick paying a full scan. An empty (failed) read is never kept.
+ */
+export function primePpidTable(map: Table, now: () => number = Date.now): void {
+  if (map.size === 0) return;
+  winTable = { at: now(), p: Promise.resolve(map), map };
+  winFails = 0;
+}
+
 /** Forget the cached table: the next read scans. Called after Glass closes a terminal or kills a session. */
 export function invalidatePpidTable(): void { winTable = undefined; winFails = 0; }
 

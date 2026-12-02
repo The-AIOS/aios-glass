@@ -1,0 +1,23 @@
+# Line endings are LF everywhere, enforced on checkout, Windows included.
+#
+# Without this, a Windows checkout (core.autocrlf=true, the Git for Windows default) lands every text
+# file with CRLF, and src/test/protocolContract hashes shared core files against fixed LF digests: CRLF
+# turns each into a false "protocol drift". Seen on the first Windows CI run (#62): 12 parity checks
+# and 2 source-text checks failed for no other reason. eol=lf is the fix; never change an asserted
+# hash to a CRLF one. Same rule as the AIOS App's .gitattributes.
+* text=auto eol=lf
+
+*.ts    text eol=lf
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.md    text eol=lf
+*.svg   text eol=lf
+
+# Binary assets: never touch their bytes.
+*.png   binary
+*.woff  binary
+*.vsix  binary

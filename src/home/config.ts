@@ -1,4 +1,5 @@
 import { resolveGlassTheme, shouldSyncToWorkbench } from './themeResolve';
+import { ladderAfterRefresh } from '../core/modelLadder';
 import { resolveBash } from './resolveBash';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
@@ -10,7 +11,9 @@ import { modelOptionsFrom, type ModelOption } from './modelOptions';
 import { claudeLanguageChoice, claudeLanguageSuggestion } from '../core/claudeLanguage';
 import { effectiveLocale } from '../i18n';
 import { parseAvailability, rowsFromUserMd, nextDestination, type AccountRow } from '../core/accounts';
-import { readSwapRule, type SwapRule } from './swapRule';
+import { sessionScopeChoice, type SessionScopeChoice } from '../agents/running';
+export type { SessionScopeChoice } from '../agents/running';
+import { readSwapRule, readRotationSetting, readRotationAnswer, rotationSetArgs, type SwapRule, type RotationSetting, type RotationChange } from './swapRule';
 
 /**
  * Read/write Claude Code's own global configuration. Glass surfaces these as
@@ -82,7 +85,7 @@ export function rateLimit(): RateLimit | undefined {
 // and a Python, and the Home panel asks on a 2s poll, so the panel reads the last answer and
 // ACCOUNTS_MAX_AGE_MS decides when to ask again, in the background.
 const ACCOUNTS_MAX_AGE_MS = 60_000;
-let accountsCache: { rows: AccountRow[]; error: string; at: number; rule: SwapRule | null } = { rows: [], error: '', at: 0, rule: null };
+let accountsCache: { rows: AccountRow[]; error: string; at: number; rule: SwapRule | null; rotation: RotationSetting | null } = { rows: [], error: '', at: 0, rule: null, rotation: null };
 let accountsAsking: Promise<void> | undefined;
 
 function identityScript(): string | undefined {
@@ -114,7 +117,7 @@ export function refreshAccounts(): Promise<void> {
     execFile(bash, [identityScript() as string, 'switch', '--availability'], { timeout: 20_000, windowsHide: true }, (err, out, stderr) => {
       const rows = err ? null : parseAvailability(out);
       accountsCache = rows
-        ? { rows, error: '', at: Date.now(), rule: readSwapRule(out) }
+        ? { rows, error: '', at: Date.now(), rule: readSwapRule(out), rotation: readRotationSetting(out) }
         : { ...accountsCache, error: String(stderr || (err && err.message) || 'unreadable answer').trim().slice(0, 300), at: Date.now() };
       accountsAsking = undefined;
       resolve();
@@ -151,6 +154,32 @@ export function swapRule(): SwapRule | null {
   return accountsCache.rule;
 }
 
+/** The framework's rotation setting (#430), from the last answer; null when it does not send it (an older framework,
+ *  which has no `rotation` command either, so the Config menu offers no editor). */
+export function rotationSetting(): RotationSetting | null {
+  if (!frameworkHasAvailability()) return null;
+  accountRows();   // a stale answer asks for a new one
+  return accountsCache.rotation;
+}
+
+/** Change it through the framework's own command; Glass writes nothing itself. The swap button follows at once. */
+export function setRotation(change: RotationChange): Promise<{ ok: boolean; setting: RotationSetting | null; message: string }> {
+  const cur = frameworkHasAvailability() ? accountsCache.rotation : null;
+  const built = rotationSetArgs(change, cur);
+  if ('error' in built) return Promise.resolve({ ok: false, setting: cur, message: built.error });
+  const bash = resolveBash();
+  if (!bash) return Promise.resolve({ ok: false, setting: cur, message: 'Git Bash not found. Install Git for Windows.' });
+  return new Promise((resolve) => {
+    execFile(bash, [identityScript() as string, 'rotation', '--set', ...built.args], { timeout: 20_000, windowsHide: true }, (err, out, stderr) => {
+      if (err) { resolve({ ok: false, setting: cur, message: String(stderr || err.message).trim().slice(0, 300) }); return; }
+      const next = readRotationAnswer(out);
+      if (next) accountsCache = { ...accountsCache, rotation: next };
+      accountsChanged();
+      resolve(next ? { ok: true, setting: next, message: '' } : { ok: false, setting: cur, message: 'unreadable answer' });
+    });
+  });
+}
+
 /** After a swap the cached answer still names the old seat as active: ask again now. An ask already
  *  in flight was started before the swap, so its answer is old too: ask once more after it. */
 export function accountsChanged(): void {
@@ -172,10 +201,35 @@ export type { ModelOption } from './modelOptions';
 /** The default-model picker's choices (home/modelOptions). From ~/.claude.json only the key
  *  `additionalModelOptionsCache` is read. */
 export function modelOptions(): ModelOption[] {
+  refreshFrameworkLadder();
   let extra: unknown;
   try { extra = (JSON.parse(fs.readFileSync(claudeJsonPath(), 'utf8')) as { additionalModelOptionsCache?: unknown })?.additionalModelOptionsCache; }
   catch { extra = undefined; }
-  return modelOptionsFrom(extra, currentModel());
+  return modelOptionsFrom(extra, currentModel(), fwLadder.models);
+}
+
+/* The framework's ladder (resolve-tier --list and --launch-model judgment), read in the background and
+   cached for five minutes so the menu never waits on a script; same rule as the AIOS App (aios-app#211). */
+let fwLadder: { models: ModelOption[]; at: number } = { models: [], at: 0 };
+let fwLadderAsking = false;
+/* Found once per run: on Windows resolveBash() asks `where bash` synchronously (as in the App). */
+let ladderBash: string | null | undefined;
+function refreshFrameworkLadder(): void {
+  if (fwLadderAsking || Date.now() - fwLadder.at < 5 * 60_000) return;
+  const root = frameworkRoot();
+  if (ladderBash === undefined) ladderBash = resolveBash();
+  const bash = ladderBash;
+  const hook = root ? ['hooks/pipeline/resolve-tier', 'hooks/resolve-tier'].map((r) => path.join(root, r)).find((f) => fs.existsSync(f)) : undefined;
+  /* Every failure keeps what the menu already shows (ladderAfterRefresh); nothing here empties it. */
+  if (!bash || !hook) { fwLadder = { models: fwLadder.models, at: Date.now() }; return; }
+  fwLadderAsking = true;
+  const run = (args: string[]) => new Promise<string | null>((res) =>
+    execFile(bash, [hook, ...args], { timeout: 8000, windowsHide: true }, (err, out) => res(err ? null : String(out))));
+  void (async () => {
+    const list = await run(['--list']);
+    const judgment = list === null ? null : await run(['--launch-model', 'judgment']);
+    fwLadder = { models: ladderAfterRefresh(fwLadder.models, list, judgment), at: Date.now() };
+  })().catch(() => { fwLadder = { models: fwLadder.models, at: Date.now() }; }).finally(() => { fwLadderAsking = false; });
 }
 
 export const MODE_OPTIONS = ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'];
@@ -218,6 +272,17 @@ export function showWeekNumbers(): boolean {
 export async function setShowWeekNumbers(on: boolean): Promise<void> {
   await vscode.workspace.getConfiguration('aiosGlass').update('showWeekNumbers', on, vscode.ConfigurationTarget.Global);
   void vscode.window.showInformationMessage(`AIOS Glass: calendar week numbers ${on ? 'shown' : 'hidden'}.`);
+}
+
+/** Which sessions Glass lists: every session ('all', the default: what Glass always listed) or the
+ *  AIOS App's scope, per window ('app'). Read where the operator's sessions are listed (agents/operatorScope). */
+export function sessionScope(): SessionScopeChoice {
+  return sessionScopeChoice(vscode.workspace.getConfiguration('aiosGlass').get<string>('sessionScope', 'all'));
+}
+
+export async function setSessionScope(value: SessionScopeChoice): Promise<void> {
+  await vscode.workspace.getConfiguration('aiosGlass').update('sessionScope', value, vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage(`AIOS Glass: sessions listed — ${value === 'app' ? "the App's scope, per window" : 'all'}.`);
 }
 
 /** How Glass opens a Markdown note on plain click — Calendar days AND Explorer files.
