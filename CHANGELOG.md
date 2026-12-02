@@ -6,12 +6,22 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.19] — 2026-12-02
+
+> **Choose when accounts rotate, list the sessions the App lists, and a model picker that follows the framework.** Parity with the AIOS App 0.18.1; ships with framework v0.8.22, which the rotation setting and the picker's models come from. Open VSX updates Glass for you.
+
 ### Added
 - **Account rotation in the cog menu.** Where the quota watcher rotates (the 5-hour and weekly limits, 50 to 98 %) and whether it rotates on its own are now one setting kept by the framework (The-AIOS/aios#430). The cog menu shows it under Account and changes it through the framework's own command, as the AIOS App does in Settings; Glass stores nothing. A value set on the computer outside Glass is shown, not editable. The entry is always shown: with a framework that does not offer the setting, it says the framework needs updating, and choosing it says so again.
 
 ### Changed
 - **Glass can list the same sessions as the AIOS App.** A new cog choice, *Sessions listed* (`aiosGlass.sessionScope`): `all` (the default) keeps listing every session that is not headless or background, as before; `app` makes Home, the attention bell, the session picker and "Close sessions" show a session only when it is yours by the App's rule: it runs in a terminal of this window, or it is a primary session from `USER.md`, or the inbox messaged it in the last 14 days, or it runs inside the framework, one of the App's workspace folders, or a folder open in this window. With `app`, a Claude session started elsewhere (in another terminal app inside `~/code/x`, or by a script or a build session) no longer appears or rings the bell. What is shared shows in every window; each window adds its own terminals and folders, so two windows with different folders can count differently. The inbox (`send`, `kill`, `resume`) still reaches every session. A session of the editor's own Claude extension has no terminal, so it counts only through the other rules (as in the App). Part of The-AIOS/aios-app#226.
 - **Windows: if your editor's default terminal is Command Prompt, the terminals Glass opens for sessions now open in PowerShell.** Glass types each session's command for PowerShell, and Command Prompt reads that quoting differently, so a task holding `&` could run a command of its own. Your default terminal stays as it is for the terminals you open; a default of PowerShell or Git Bash is kept for Glass's terminals too. On macOS and Linux, a default shell other than bash, sh, zsh or dash (fish, for example) opens Glass's session terminals in zsh, or bash (The-AIOS/aios-glass#62).
+- **The default-model picker's current models come from the framework, as in the App.** The picker copied the App's fixed list, so it offered one generation's models only. It now reads the framework's own list (read in the background, kept for five minutes), so a new model shows up without a Glass update; the App's names stay for what the framework does not list (the 1M variants and the previous generation). With no framework answer, the old list stands alone. `core/modelLadder.ts` is byte-identical with the App's.
+- **On Windows, a session's handoff folder lives under `%USERPROFILE%\.aios\run`, as on macOS and Linux,** so the one-time trust for that folder covers every handoff. Old `%TEMP%\aios-handoff-<hex>` folders are swept, and nothing else. Byte-identical with the App's copy.
+- Glass is published to Open VSX with trusted publishing: the release workflow holds no stored token.
+
+### Fixed
+- **A terminal is tied to a session only when a fresh process table proves it.** The ledger that remembers which terminal holds which session recorded a new binding from a process table up to 15 seconds old; on Windows a reused process id could tie a session to your own terminal, which a later kill would then close. A new binding now needs one fresh read; one already held is refreshed as before. Parity with the App's kill rule.
 
 ## [0.5.18] — 2026-12-01
 
