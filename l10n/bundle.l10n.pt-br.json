@@ -161,7 +161,7 @@
   "Copy name": "Copiar nome",
   "Create a task from what you typed": "Criar uma tarefa com o que você digitou",
   "Declared": "Declarado",
-  "Default model — writes ~/.claude/settings.json": "Modelo padrão — escreve ~/.claude/settings.json",
+  "Default model — writes {file}": "Modelo padrão — escreve {file}",
   "Enhanced": "Aprimorados",
   "Explorer": "Explorador",
   "Explorer icons": "Ícones do explorador",
@@ -345,5 +345,6 @@
   "AIOS Glass: there is no note for today yet. Planning your day writes it.": "AIOS Glass: ainda não há nota de hoje. Ela é escrita ao planejar o seu dia.",
   "AIOS Glass: there is no note for that day.": "AIOS Glass: esse dia não tem nota.",
   "Plan your day": "Planejar meu dia",
-  "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "terminou; o terminal ficou aberto (pode haver algo rodando nele, ou ele foi renomeado). Veja o log do AIOS Glass."
+  "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "terminou; o terminal ficou aberto (pode haver algo rodando nele, ou ele foi renomeado). Veja o log do AIOS Glass.",
+  "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Caminho copiado: no Windows, o Glass só digita nos terminais que abriu. Cole-o neste"
 }

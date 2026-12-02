@@ -20,13 +20,14 @@ import { swallow, log } from '../log';
 import { askSessionName, identityNamesIn } from '../core/sessionName';
 import { writeHandoffFile } from '../bus/handoffDir';   // aios#231: one private folder per handed-over file
 import { addDirFlag, inheritModelFlag } from '../bus/wrapperCaps';
-import { resumeCmd, healthHelpCmd } from '../bus/launchCmd';
+import { askCmd, resumeCmd, healthHelpCmd } from '../bus/launchCmd';
 import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarget';
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
 import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
-import { quoteFor, spawnOption, typedShellFor } from '../core/spawnShell';
+import { quoteFor, spawnOption, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
+import { glassTerminalShell, recordedDialect, DIALECT_ENV, type GlassTerminalShell } from '../core/terminalShell';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
 import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable, primePpidTable } from '../agents/ppidTable';
 
@@ -63,8 +64,13 @@ function frameworkRoot(): string | undefined {
 export interface TermStyle { name?: string; icon?: string; color?: string; }
 
 function newTerminal(style?: TermStyle): vscode.Terminal {
+  /* The shell is Glass's decision, not the default profile's alone (core/terminalShell, aios-glass#62):
+     a default whose dialect Glass knows is kept; any other (Command Prompt, fish…) is replaced by a
+     pinned shell, so the line typed below is read by the shell it was spelled for. */
+  const sh = glassShell();
   return vscode.window.createTerminal({
     name: style?.name || TERM_NAME,
+    shellPath: sh.pinned,
     cwd: frameworkRoot(),
     iconPath: style?.icon ? new vscode.ThemeIcon(style.icon) : undefined,
     color: style?.color ? new vscode.ThemeColor(style.color) : undefined,
@@ -83,6 +89,7 @@ function newTerminal(style?: TermStyle): vscode.Terminal {
     // (2026-07-23)
     env: {
       AIOS_GLASS_TERM: '1',
+      [DIALECT_ENV]: sh.dialect,   // the dialect of the shell it runs, read back by every line typed into it later
       CLAUDE_CODE_CHILD_SESSION: null,
       CLAUDE_CODE_FORCE_SESSION_PERSIST: '1',
     },
@@ -94,11 +101,19 @@ function claudeBin(): string {
 }
 
 /* Every line Glass types goes into a terminal that runs zsh/bash, or PowerShell on Windows, and the
-   two quote differently (core/spawnShell). One dialect for the whole module, read once. */
-const TYPED_SHELL = typedShellFor(process.platform);
+   two quote differently (core/spawnShell). The dialect is the one of the shell newTerminal opens
+   (core/terminalShell): Git Bash reads POSIX quoting, and a default Glass cannot speak is replaced by
+   one it can (aios-glass#62). Read per line, so a profile changed in Settings applies to the next
+   terminal. */
+function glassShell(): GlassTerminalShell {
+  return glassTerminalShell(process.platform, vscode.env.shell, process.env, fs.existsSync);
+}
+function typedShell(): TypedShell {
+  return glassShell().dialect;
+}
 
 function shellQuote(s: string): string {
-  return quoteFor(s, TYPED_SHELL);
+  return quoteFor(s, typedShell());
 }
 
 /** Resolve the target terminal for an in-session action (ask/active). `style`
@@ -152,9 +167,16 @@ const untypable = (text: string, what: string): boolean =>
 /** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
 const WORKER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;   // never a leading '-': the wrapper refuses it, and a shell reads it as an option
 
+/** The dialect of a terminal's shell, as Glass recorded it when it opened the terminal (newTerminal). Undefined for a
+ *  terminal Glass did not open; on macOS and Linux every terminal is taken as POSIX, as before. */
+function terminalDialect(term: vscode.Terminal): TypedShell | undefined {
+  const d = recordedDialect((term.creationOptions as vscode.TerminalOptions)?.env ?? undefined);
+  return d ?? (process.platform === 'win32' ? undefined : 'posix');
+}
+
 async function runInSession(slash: string, style?: TermStyle): Promise<void> {
   if (untypable(slash, 'the command')) return;
-  const target = await pickTarget(style);
+  let target = await pickTarget(style);
   if (!target) return;
   target.terminal.show();
   const hasClaude = target.isNew ? false : await terminalHasClaude(target.terminal);
@@ -162,6 +184,16 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
     target.terminal.sendText(slash);
     return;
   }
+  /* A shell line goes only into a shell whose dialect is known (aios-glass#62), and it is spelled for THAT shell: the
+     dialect Glass recorded when it opened the terminal, not today's default (from the review). On Windows a terminal
+     Glass did not open can be Command Prompt, which reads none of the quoting below, so the line opens a Glass
+     terminal of its own instead. */
+  if (!target.isNew && terminalDialect(target.terminal) === undefined) {
+    log(`run '${slash}': the chosen terminal was not opened by Glass, so its shell is unknown; opening a Glass terminal for it`);
+    target = { terminal: newTerminal(style), isNew: true };
+    target.terminal.show();
+  }
+  const dialect = terminalDialect(target.terminal) ?? typedShell();
   // New Claude session. Name it (--name) when the style carries a clean session
   // token, so the session shows correctly in Glass's running list — session name
   // = terminal name. (No --remote-control: governed globally by settings.json.)
@@ -173,7 +205,7 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
     try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: n }); afterOwnRename(target.terminal); } catch { /* command unavailable — best effort */ }
   }
   const nameArg = n && /^[a-z0-9][a-z0-9-]*$/.test(n) ? `--name ${n} ` : '';
-  const line = `${claudeBin()} ${nameArg}${shellQuote(slash)}`;
+  const line = `${claudeBin()} ${nameArg}${quoteFor(slash, dialect)}`;
   if (await nameHeld(line)) return;
   target.terminal.sendText(line);
 }
@@ -457,7 +489,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
   const readRc = (f: string) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } };
   const asked = !!opts?.model || !!opts?.launcherDefault;
   const mf = spawnModelFlag({ model: opts?.model, launcherDefault: opts?.launcherDefault ? true : undefined },
-    asked ? '' : inheritModelFlag(process.platform, os.homedir(), process.env, readRc), TYPED_SHELL);
+    asked ? '' : inheritModelFlag(process.platform, os.homedir(), process.env, readRc, glassShell().shellPath), typedShell());
   let flag = mf.flag;
   if (mf.fellBack) log(`spawn '${name}': no model was asked for, and the spawn wrapper in your shell's startup file cannot start without one (it is not installed there, or it is older than that flag: run /aios:update, then open a new terminal); it starts on the wrapper's pinned model instead of your own default`);
   /* Contract 4 through the wrapper's own flags (canonical v0.8.9): it writes the advisor settings
@@ -465,8 +497,8 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
      resolved from the contract's table, so the wrapper never maps `judgment` to "default".
      Spelled by spawnOption: PowerShell's wrapper takes -Effort / -Advisor, and reads `--effort` as
      the worker's name, which refuses the whole line and starts nothing. */
-  if (opts?.effort && /^(low|medium|high|xhigh|max)$/.test(opts.effort)) flag += `${spawnOption('effort', TYPED_SHELL)} ${opts.effort} `;
-  if (opts?.advisorModel && /^[A-Za-z0-9._[\]-]{1,80}$/.test(opts.advisorModel)) flag += `${spawnOption('advisor', TYPED_SHELL)} ${shellQuote(opts.advisorModel)} `;
+  if (opts?.effort && /^(low|medium|high|xhigh|max)$/.test(opts.effort)) flag += `${spawnOption('effort', typedShell())} ${opts.effort} `;
+  if (opts?.advisorModel && /^[A-Za-z0-9._[\]-]{1,80}$/.test(opts.advisorModel)) flag += `${spawnOption('advisor', typedShell())} ${shellQuote(opts.advisorModel)} `;
   // Task transport hardening: launchSpawn TYPES the spawn command into a terminal
   // (runNew → sendText). A task with embedded newlines is typed as many Enter
   // presses, and a large body floods the integrated terminal — either can crash the
@@ -477,7 +509,8 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
   const taskText = task?.trim() ?? '';
   let inlineTask = taskText;
   /* A control character (CR and LF among them) is never typed: see core/busPayload CONTROL_CHAR. */
-  if (taskText && (hasControlChar(taskText) || taskText.length > 240)) {
+  /* …and a word PowerShell would split on its way to a native program (core/spawnShell, aios-glass#62). */
+  if (taskText && (hasControlChar(taskText) || taskText.length > 240 || splitsAsNativeArg(taskText, typedShell(), process.platform))) {
     try {
       /* A private run file (privateRun: ~/.aios/run, never the shared /tmp on Linux), so no other
          local user can plant the instructions a worker follows. A refusal lands in the catch below. */
@@ -487,7 +520,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
          wrapper and answers '' when it cannot take the flag: then the command is today's. */
       const taskFile = writeHandoffFile(`aios-spawn-task-${name}.md`, taskText);
       inlineTask = `Read ${taskFile} and follow the instructions inside.`;
-      const grant = addDirFlag(path.dirname(taskFile), process.platform, os.homedir(), process.env, readRc);
+      const grant = addDirFlag(path.dirname(taskFile), process.platform, os.homedir(), process.env, readRc, glassShell().shellPath);
       if (grant) flag += grant;
       else log(`spawn '${name}': the installed spawn wrapper takes no folder grant (canonical < v0.8.13); under blockReadsOutsideWorkingDirectories the worker cannot read ${taskFile}`);
     } catch (e) {
@@ -575,7 +608,7 @@ export async function launchResumeSession(name: string, sessionId: string, promp
   const text = prompt?.trim() ?? '';
   let inline = text;
   let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir
-  if (text && (hasControlChar(text) || text.length > 240)) {   // core/busPayload CONTROL_CHAR, as for a spawn
+  if (text && (hasControlChar(text) || text.length > 240 || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
     try {
       const f = writeHandoffFile(`aios-resume-task-${name}.md`, text);   // private run file (privateRun)
       taskFile = f;
@@ -594,7 +627,7 @@ export async function launchResumeSession(name: string, sessionId: string, promp
   /* QUOTED — the id is a filename read off disk and this string is typed into a live shell.
      core/resumeTarget already refuses an unsafe id; one guard is a policy, two is a boundary. */
   if (bus && inline) recordTyped(inline, name, 'resume', from);
-  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, TYPED_SHELL), { name, icon, color: 'terminal.ansiBlue' }, name);
+  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, typedShell()), { name, icon, color: 'terminal.ansiBlue' }, name);
   log(`resume '${name}' → session ${sessionId.slice(0, 8)}${inline ? ' with prompt' : ''}`);
 }
 
@@ -937,13 +970,27 @@ export async function askAios(intent: string): Promise<void> {
   try { const root = frameworkRoot(); if (root) identities = identityNamesIn(fs.readFileSync(path.join(root, 'USER.md'), 'utf8')); } catch { /* no USER.md */ }
   const live = (await listRunningAgents().catch(() => [])).map((a) => a.name);
   const name = askSessionName(t, { identities, live });
+  /* The intent sits in typographic quotes, never ASCII ones: Windows PowerShell 5.1 (and pwsh for a
+     .cmd shim) hands a native program a word holding `"` split in pieces (aios-glass#62). */
   const prompt =
-    `Find the right AIOS action for this intent and run it: "${t}". ` +
+    `Find the right AIOS action for this intent and run it: \u201c${t}\u201d. ` +
     `Search my agents, /aios: commands, skills, and frequent tasks; pick the best match, ` +
     `tell me in one line which you chose and why, then execute it. If nothing fits, say so and suggest the 2-3 closest options.`;
+  /* An intent that would still not arrive as written (its own `"`, a control character) goes by file,
+     the way a spawn's task does, and the line points at it. */
+  const shell = typedShell();
+  let inline = prompt;
+  let taskFile: string | undefined;
+  if (hasControlChar(prompt) || splitsAsNativeArg(prompt, shell, process.platform)) {
+    try { taskFile = writeHandoffFile(`aios-ask-task-${name}.md`, prompt); inline = `Read ${taskFile} and follow the instructions inside.`; }
+    catch (e) {
+      void vscode.window.showErrorMessage(`AIOS Glass: could not write the Ask AIOS prompt safely, so nothing was started: ${(e as Error).message}`);
+      return;
+    }
+  }
   /* Async now (it reads the registry), so a throw would surface as an unhandled rejection in callers
      that used to catch it synchronously — contain it here instead. */
-  try { runNew(`${claudeBin()} --name ${shellQuote(name)} ${shellQuote(prompt)}`, { name, icon: 'sparkle', color: 'terminal.ansiYellow' }, name); }
+  try { runNew(askCmd(claudeBin(), name, inline, taskFile, shell), { name, icon: 'sparkle', color: 'terminal.ansiYellow' }, name); }
   catch (e) { swallow('askAios → runNew', e); }
 }
 
@@ -960,7 +1007,7 @@ export function launchHealthHelp(brief: string): void {
     return;
   }
   const prompt = `Read ${file} and follow the instructions inside.`;
-  try { runNew(healthHelpCmd(claudeBin(), file, prompt, TYPED_SHELL), { name: 'health-help', icon: 'heart', color: 'terminal.ansiGreen' }); }
+  try { runNew(healthHelpCmd(claudeBin(), file, prompt, typedShell()), { name: 'health-help', icon: 'heart', color: 'terminal.ansiGreen' }); }
   catch (e) { swallow('launchHealthHelp → runNew', e); }
 }
 

@@ -26,6 +26,7 @@ import { launchClaude, launchInSession, launchAccountSwap } from '../rituals/run
 import { HomeViewProvider } from './homePanel';
 import { t } from '../i18n';
 import { getClaudeLanguage, setClaudeLanguage } from './config';
+import { claudeDirForDocs } from '../agents/claudeDir';
 
 /* Which sessions are listed (aiosGlass.sessionScope), as the cog shows it. */
 const sessionScopeLabel = (v: SessionScopeChoice): string => (v === 'app' ? t("The App's scope") : t('All'));
@@ -317,7 +318,7 @@ export async function openConfigMenu(): Promise<void> {
     case 'model': {
       const m = await vscode.window.showQuickPick(
         modelOptions().map((o) => ({ label: o.label, value: o.value })),
-        { title: t('Default model — writes ~/.claude/settings.json') }
+        { title: t('Default model — writes {file}').replace('{file}', `${claudeDirForDocs()}/settings.json`) }   // CLAUDE_CONFIG_DIR moves it (aios-glass#62)
       );
       if (m) await setGlobalModel(m.value);
       return;
