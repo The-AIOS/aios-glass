@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { cachedPpidTable, invalidatePpidTable, WIN_TABLE_MS, WIN_RESCAN_MS } from '../agents/ppidTable';
+import { cachedPpidTable, invalidatePpidTable, primePpidTable, WIN_TABLE_MS, WIN_RESCAN_MS } from '../agents/ppidTable';
 
 const reader = (table: () => Map<number, number>) => {
   let reads = 0;
@@ -77,4 +77,25 @@ test('every walk of the process tree reads it through agents/ppidTable; the kill
   assert.match(runner, /left\.length \? await Promise\.all\(\[readPpidTable\(\), readTtyTable\(\)\]\)/, 'the busy-shell check before a close is never a cached read (the table and the terminals, both fresh)');
   assert.match(runner, /t\.dispose\(\); invalidatePpidTable\(\);/, 'a kill invalidates');
   assert.match(runner, /const prune = \(\): void => \{ invalidatePpidTable\(\);/, 'a terminal close invalidates');
+});
+
+test('a table read fresh to confirm a binding becomes the cached one: the next ticks reuse it, no scan per tick', async () => {
+  invalidatePpidTable();
+  let t = 0;
+  const now = () => t;
+  const stale = reader(() => new Map([[700, 111]]));              // the cached table still shows the reused pid's old parent
+  await cachedPpidTable([700], stale.read, now);
+  const fresh = new Map([[700, 222], [222, 1]]);                   // the fresh read refutes the binding
+  t += 3000;
+  primePpidTable(fresh, now);
+  for (let i = 0; i < 4; i++) { t += 3000; assert.equal(await cachedPpidTable([700], stale.read, now), fresh, `tick ${i + 1} reads the fresh table`); }
+  assert.equal(stale.reads(), 1, 'no further scan inside the TTL');
+  primePpidTable(new Map(), now);
+  assert.equal(await cachedPpidTable([700], stale.read, now), fresh, 'an empty (failed) read is never kept');
+  invalidatePpidTable();
+});
+
+test('wiring: the feed keeps its fresh read as the cached table', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'rituals', 'runner.ts'), 'utf8');
+  assert.match(src, /const fresh = process\.platform === 'win32' && needsFreshRead\(cands, tabLedger\) \? await readPpidTable\(\) : ppidOf;[\s\S]{0,260}if \(fresh !== ppidOf\) primePpidTable\(fresh\);/);
 });

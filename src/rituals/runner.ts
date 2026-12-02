@@ -11,7 +11,7 @@ import { execFile } from 'child_process';
 import { claudeConfigDir, claudeJsonPath, swapMarkerPath } from '../agents/claudeDir';
 import { listRunningAgents, listOperatorSessions } from '../agents/running';
 import { processStartMs } from '../agents/procStart';
-import { killPlan, killLeftOpen, noteTab, pruneLedger, renamedTabs, retitleTab, tabsLeftBy, type KillOutcome, type TabLedger } from './endedTabs';
+import { killPlan, killLeftOpen, noteTab, pruneLedger, renamedTabs, retitleTab, tabsLeftBy, bindingsToRecord, needsFreshRead, type Candidate, type KillOutcome, type TabLedger } from './endedTabs';
 import { needsPointer, pointerText, byteLength, isStalePayload, hasControlChar } from '../core/busPayload';
 import { recordTyped } from '../bus/busSent';
 import { discoverAgents, iconForAgent } from '../agents/agents';
@@ -28,7 +28,7 @@ import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
 import { quoteFor, spawnOption, typedShellFor } from '../core/spawnShell';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
-import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable } from '../agents/ppidTable';
+import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable, primePpidTable } from '../agents/ppidTable';
 
 /**
  * The core "glass" mechanic: a click launches an existing AIOS command via
@@ -296,12 +296,20 @@ export async function noteLiveSessions(agents: readonly { name: string; pid: num
   const ppidOf = await ppidTable(agents.map((a) => a.pid));
   if (ppidOf.size === 0) return;
   const open = await openShellPids();
+  const cands: Candidate[] = [];
   for (const a of agents) {
     if (a.name === '(unnamed)') continue;   // no name to kill it by
     const anc = ancestorsOf(a.pid, ppidOf);
     const hit = open.find((o) => anc.has(o.shellPid));
-    if (hit) rememberTab(hit.shellPid, { name: a.name, sessionId: a.sessionId, tabName: hit.term.name });
+    if (hit) cands.push({ pid: a.pid, name: a.name, sessionId: a.sessionId, shellPid: hit.shellPid, tabName: hit.term.name });
   }
+  /* #63: a new or changed binding is confirmed by a fresh table before it is recorded (bindingsToRecord).
+     On macOS and Linux ppidTable is already fresh, so the same table serves. */
+  const fresh = process.platform === 'win32' && needsFreshRead(cands, tabLedger) ? await readPpidTable() : ppidOf;
+  /* The fresh read becomes the cached table, so a binding it refuted is not offered (and rescanned) again on every tick
+     until the old cache expires (from the review). */
+  if (fresh !== ppidOf) primePpidTable(fresh);
+  for (const c of bindingsToRecord(cands, tabLedger, fresh, ancestorsOf)) rememberTab(c.shellPid, { name: c.name, sessionId: c.sessionId, tabName: c.tabName });
 }
 
 /* Issue 95 — never start a second session under a name a live session already holds.

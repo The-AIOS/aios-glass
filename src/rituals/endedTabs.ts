@@ -187,3 +187,31 @@ export function killReport(name: string, o: KillOutcome): string {
   if (o.renamed?.length) why.push(`left ${o.renamed.length} open because it was renamed`);
   return `kill '${name}': no live session; ${o.closed ? `closed ${o.closed} terminal it left, and ` : ''}${why.join('; ')}`;
 }
+
+/** A binding the ledger feed found: the session `pid` named `name` runs under the terminal whose shell is `shellPid`. */
+export interface Candidate { pid: number; name: string; sessionId?: string; shellPid: number; tabName?: string }
+
+/**
+ * Which of the feed's bindings may be recorded (#63). The feed reads a process table that can be up to
+ * 15 s old on Windows, and a pid Windows reused since is still listed under its old parent: an idle
+ * operator terminal could be recorded as an ended session's tab, which a later kill then closes. So a
+ * binding the ledger already holds for that session is refreshed from the cached table (it was proven
+ * when first recorded), and a NEW or changed one is recorded only when a fresh table confirms it:
+ * the session's pid runs under that shell now. `fresh` is that table, read once for all new ones; empty
+ * (unreadable) confirms nothing. A new binding is rare (once per session start), so the fresh read is
+ * too; the steady three-second feed stays on the cache.
+ */
+export function bindingsToRecord(cands: readonly Candidate[], ledger: TabLedger, fresh: ReadonlyMap<number, number>,
+  ancestors: (pid: number, ppidOf: ReadonlyMap<number, number>) => Set<number>): Candidate[] {
+  return cands.filter((c) => {
+    const n = ledger[String(c.shellPid)];
+    const held = !!n && n.name === c.name && (c.sessionId === undefined || n.sessionId === c.sessionId);
+    if (held) return true;
+    return fresh.size > 0 && ancestors(c.pid, fresh).has(c.shellPid);
+  });
+}
+
+/** True when at least one candidate is not already held by the ledger, so a fresh table is worth reading. */
+export function needsFreshRead(cands: readonly Candidate[], ledger: TabLedger): boolean {
+  return cands.some((c) => { const n = ledger[String(c.shellPid)]; return !n || n.name !== c.name || (c.sessionId !== undefined && n.sessionId !== c.sessionId); });
+}
