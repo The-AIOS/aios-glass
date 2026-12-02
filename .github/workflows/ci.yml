@@ -44,6 +44,54 @@ jobs:
           path: aios-glass.vsix
           if-no-files-found: error
 
+  windows-powershell:
+    # Glass types its lines into PowerShell on Windows, and until now nothing ran its tests there:
+    # the binding tests that hand a typed line to a REAL PowerShell (AIOS_PWSH) skipped in CI. Both
+    # editions run, because they differ where it matters: Windows PowerShell 5.1 (the default when
+    # pwsh is absent) passes native arguments differently from pwsh 7. The framework is checked out
+    # so the tests read the real spawn wrapper's param block (AIOS_FRAMEWORK_ROOT).
+    name: Unit + real PowerShell (Windows, ${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # the job only reads; no token is left in .git
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run compile
+
+      # After the compile: checked out inside the workspace, the framework's own .ts files would
+      # otherwise fall under tsc's default include and fail the build.
+      - name: The framework, read-only, for the wrapper the tests bind against
+        uses: actions/checkout@v7
+        with:
+          repository: The-AIOS/aios
+          path: framework
+          persist-credentials: false
+
+      - name: Unit tests, typed lines bound by ${{ matrix.shell }}
+        env:
+          AIOS_FRAMEWORK_ROOT: ${{ github.workspace }}/framework
+        run: |
+          export AIOS_PWSH="$(command -v ${{ matrix.shell }})"
+          echo "AIOS_PWSH=$AIOS_PWSH"
+          "$AIOS_PWSH" -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          node --test out/test/*.test.js
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
