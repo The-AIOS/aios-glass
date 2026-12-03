@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import { hasControlChar, needsPointer } from '../core/busPayload';
+import { hasControlChar, needsPointer } from '@the-aios/core/busPayload';
 
 test('spawn and resume move a task with a control character to a file', () => {
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');

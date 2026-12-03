@@ -45,7 +45,12 @@ jobs:
       - name: Package
         run: |
           npm ci --ignore-scripts --prefix tools/vsce
-          tools/vsce/node_modules/.bin/vsce package --no-dependencies -o aios-glass.vsix
+          tools/vsce/node_modules/.bin/vsce package -o aios-glass.vsix
+
+      # Glass has one runtime dependency, @the-aios/core, and no bundler: the .vsix has to carry it,
+      # and only it. Packaged without it the extension installs and fails on its first require.
+      - name: The .vsix carries @the-aios/core, and nothing else from node_modules
+        run: node scripts/check-vsix.mjs aios-glass.vsix
 
       - name: SHA-256 of the package, for the publish job to check
         id: sum

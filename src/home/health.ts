@@ -5,7 +5,7 @@ import { resolveCommandsDir } from '../aios/commands';
 import { vaultRoot } from './vault';
 import { currentAnthropicAccount } from './config';
 import { claudeConfigDir } from '../agents/claudeDir';
-import { routineRows, routineNeedsAttention, type RoutineRow } from '../core/routineHealth';
+import { routineRows, routineNeedsAttention, type RoutineRow } from '@the-aios/core/routineHealth';
 
 /**
  * Health / setup card.

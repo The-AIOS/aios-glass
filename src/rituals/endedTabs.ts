@@ -10,7 +10,7 @@
  *
  * Pure and vscode-free so it can be tested without an editor host.
  */
-import { sameProcessStart } from '../core/procStart';
+import { sameProcessStart } from '@the-aios/core/procStart';
 
 /** The last session seen in a terminal, and when that terminal's shell started (epoch ms), so a
  *  shell pid reused by a later process is not taken for the same terminal. */

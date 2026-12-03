@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { UsageIo } from '../core/usageReader';
+import type { UsageIo } from '@the-aios/core/usageReader';
 import { claudeConfigDir } from '../agents/claudeDir';
 
 /** Claude Code's projects folder — honours CLAUDE_CONFIG_DIR, like Claude Code itself. */
