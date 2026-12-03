@@ -80,9 +80,10 @@ function checkDeliveryRobustness() {
   const spawn = body('launchSpawn');
   /* 0.5.12: the hand-off file is a PRIVATE run file in ~/.aios/run; 0.5.13: in its own folder (writeHandoffFile),
      not os.tmpdir() — on Linux that is the shared /tmp, where another user can plant the task. The
-     invariant is the hand-off itself, through the private writer, gated on a [\r\n] test. */
-  if (!spawn || !/writeHandoffFile\(/.test(spawn) || /tmpdir\s*\(/.test(spawn) || !spawn.includes('[\\r\\n]')) {
-    fails.push('launchSpawn must hand a multi-line/large task off via a PRIVATE run file (writeHandoffFile(…): its own 0700 folder under ~/.aios/run), never os.tmpdir(); gated on a [\\r\\n] test) instead of typing it — a multi-line task typed via sendText crashes the integrated terminal.');
+     invariant is the hand-off itself, through the private writer, gated on core/busPayload's
+     hasControlChar (any control character, CR and LF among them). */
+  if (!spawn || !/writeHandoffFile\(/.test(spawn) || /tmpdir\s*\(/.test(spawn) || !spawn.includes('hasControlChar(taskText)')) {
+    fails.push('launchSpawn must hand a multi-line/large task off via a PRIVATE run file (writeHandoffFile(…): its own 0700 folder under ~/.aios/run), never os.tmpdir(); gated on hasControlChar(taskText)) instead of typing it — a multi-line task typed via sendText crashes the integrated terminal.');
   }
   /* Bus delivery — three invariants that each cost a real lost message today. All three are
      "the code looks fine and loses data quietly", so each is guarded by source rather than

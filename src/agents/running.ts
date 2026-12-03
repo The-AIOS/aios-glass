@@ -1,7 +1,8 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { recordedStart, sameProcessStart, processStartMs } from './procStart';
+import { inScope, type SessionScope } from './sessionScope';
+import { claudeConfigDir } from './claudeDir';
 
 export interface RunningAgent {
   pid: number;
@@ -34,6 +35,8 @@ export interface RunningAgent {
   /** CLAUDE_CODE_ENTRYPOINT: 'cli' | 'claude-desktop' | 'claude-vscode' | 'remote' for a person;
    *  'sdk-cli' (`claude -p`) | 'sdk-py' | 'sdk-ts' for a program. */
   entrypoint: string;
+  /** Names the session had before it was renamed (the registry's `formerNames`), newest last. */
+  formerNames?: string[];
 }
 
 /**
@@ -58,10 +61,18 @@ export async function listRunningAgents(): Promise<RunningAgent[]> {
   return candidates.filter((_, i) => keep[i]).map((c) => c.agent);
 }
 
+/** app#65: `formerNames` as the registry writes it — strings, or `{ name }` objects; anything else ignored.
+ *  The AIOS App's reader, unchanged. */
+export function formerNamesOf(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v.map((x) => (typeof x === 'string' ? x : x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string' ? (x as { name: string }).name : ''))
+    .map((s) => s.trim()).filter(Boolean);
+}
+
 function listRegistryEntries(): Promise<{ agent: RunningAgent; recorded: number | undefined }[]> {
   return new Promise((resolve) => {
     try {
-      const dir = path.join(os.homedir(), '.claude', 'sessions');
+      const dir = path.join(claudeConfigDir(), 'sessions');
       let files: string[];
       try {
         files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
@@ -99,6 +110,7 @@ function listRegistryEntries(): Promise<{ agent: RunningAgent; recorded: number 
           ...(Number(d?.statusUpdatedAt) > 0 ? { statusUpdatedAt: Number(d.statusUpdatedAt) } : {}),
           kind: String(d?.kind ?? '').trim() || 'interactive',
           entrypoint: String(d?.entrypoint ?? '').trim(),
+          ...(formerNamesOf(d?.formerNames).length ? { formerNames: formerNamesOf(d?.formerNames) } : {}),
         } });
       }
 
@@ -131,8 +143,38 @@ export function isOperatorSession(a: { kind: string; entrypoint: string }): bool
   return a.kind === 'interactive' && !/^sdk-/i.test(a.entrypoint);
 }
 
+/**
+ * The operator's sessions out of everything registered, as the App decides it: not headless or
+ * background (isOperatorSession) AND in scope (agents/sessionScope — the App's core/sessionScope,
+ * copied unchanged): in a tab of this window, a primary of USER.md, messaged by the bus, or running
+ * under the framework, an App workspace folder or a folder open in this window. Without a scope
+ * (tests, or before activation) only the first half applies. Pure.
+ */
+export function operatorSessions(all: readonly RunningAgent[], scope?: SessionScope): RunningAgent[] {
+  const mine = all.filter(isOperatorSession);
+  if (!scope) return mine;
+  return mine.filter((a) => inScope({ ...a, cwd: realOr(a.cwd || '') }, scope));
+}
+const realOr = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
+
+/** The `aiosGlass.sessionScope` setting: 'all' (every session, as Glass always listed them: the
+ *  default) or 'app' (the App's scope, per window). Anything else reads as 'all', so a mistyped value
+ *  never hides a session. Pure. */
+export type SessionScopeChoice = 'all' | 'app';
+export function sessionScopeChoice(raw: unknown): SessionScopeChoice { return raw === 'app' ? 'app' : 'all'; }
+
+/* The scope is built where the editor is (agents/operatorScope registers it at activation); this
+   module stays vscode-free. A source answers `undefined` when no scope applies (the setting is 'all'). */
+let scopeSource: ((all: readonly RunningAgent[]) => Promise<SessionScope | undefined>) | undefined;
+export function setScopeSource(fn: (all: readonly RunningAgent[]) => Promise<SessionScope | undefined>): void { scopeSource = fn; }
+
 export async function listOperatorSessions(): Promise<RunningAgent[]> {
-  return (await listRunningAgents()).filter(isOperatorSession);
+  const all = await listRunningAgents();
+  let scope: SessionScope | undefined;
+  // A scope that cannot be built lists everything, as before: never hide a session that may need the operator.
+  // (the source logs its own failure; this module stays vscode-free)
+  try { scope = scopeSource ? await scopeSource(all) : undefined; } catch { scope = undefined; }
+  return operatorSessions(all, scope);
 }
 
 /** True if the process is still running (ESRCH = dead; EPERM = alive, not ours). */

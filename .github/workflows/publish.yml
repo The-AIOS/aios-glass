@@ -9,20 +9,27 @@ on:
     tags: ['v*']
   workflow_dispatch: {}
 
-# Needed by the Release step at the end of the job. Absent, the default GITHUB_TOKEN can be
-# read-only (GitHub's newer default) and `gh release create` fails with a 403 — on the first
-# tag that uses it, which is a release. Stated rather than inherited.
-permissions:
-  contents: write
+# Nothing at the workflow level: the one job states exactly what it needs, below.
+permissions: {}
 
 jobs:
-  publish:
-    # OVSX_TOKEN lives in the `release` environment, not the repository: GitHub gives it to this job
-    # only on main or a v* tag, and only after the owner approves the run (PUBLISHING.md).
-    environment: release
+  # BUILD, with nothing to publish with (#50). Everything that runs third-party code lives here: npm ci
+  # (install scripts), the compile and vsce. It holds a read-only token, leaves no credential in
+  # .git/config, and has no id-token, so a compromised dependency can neither mint the Open VSX identity
+  # nor push to the repository. Its only product is the .vsix and that file's SHA-256.
+  build:
+    # Only from a v* tag: a manual run from main builds nothing (and so publishes nothing).
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      exists: ${{ steps.check.outputs.exists }}
+      sha256: ${{ steps.sum.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -33,13 +40,24 @@ jobs:
       - name: Compile
         run: npm run compile
 
+      # vsce from a committed lockfile (tools/vsce), never whatever npx resolves today; no install
+      # scripts (the one it carries, vsce-sign's, fetches a signing binary packaging never uses).
       - name: Package
-        run: npx --yes @vscode/vsce package -o aios-glass.vsix
+        run: |
+          npm ci --ignore-scripts --prefix tools/vsce
+          tools/vsce/node_modules/.bin/vsce package -o aios-glass.vsix
 
       # Glass has one runtime dependency, @the-aios/core, and no bundler: the .vsix has to carry it,
       # and only it. Packaged without it the extension installs and fails on its first require.
       - name: The .vsix carries @the-aios/core, and nothing else from node_modules
         run: node scripts/check-vsix.mjs aios-glass.vsix
+
+      - name: SHA-256 of the package, for the publish job to check
+        id: sum
+        run: |
+          SUM=$(sha256sum aios-glass.vsix | cut -d' ' -f1)
+          echo "aios-glass.vsix sha256 $SUM"
+          echo "sha256=$SUM" >> "$GITHUB_OUTPUT"
 
       # Re-tagging or a manual re-run must not fail on "version already exists".
       # Query Open VSX for this package.json version; only publish if it's new.
@@ -56,17 +74,59 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish to Open VSX
-        if: steps.check.outputs.exists == 'false'
-        run: npx --yes ovsx publish aios-glass.vsix -p "$OVSX_TOKEN"
-        env:
-          OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
-
       - name: Keep the .vsix as a build artifact
         uses: actions/upload-artifact@v7
         with:
           name: aios-glass-vsix
           path: aios-glass.vsix
+
+  # PUBLISH, with no npm install of the extension and no build. The `release` environment: GitHub runs
+  # this job only on main or a v* tag, and only after the owner approves the run (PUBLISHING.md); Open
+  # VSX's trusted publisher is pinned to it, so no other job, workflow or branch can obtain a publishing
+  # token. The only code it runs beside that identity is ovsx, from a committed lockfile.
+  publish:
+    needs: build
+    # Only from a v* tag, whatever the environment admits: `release` also admits main, and a manual run
+    # from main would otherwise publish package.json's version with no tag behind it.
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      # The Release step at the end. Absent, the default GITHUB_TOKEN can be read-only (GitHub's
+      # newer default) and `gh release create` fails with a 403 on the first tag that uses it.
+      contents: write
+      # Trusted publishing (#50): lets this job ask GitHub for a short-lived OIDC identity token
+      # ("repository The-AIOS/aios-glass, workflow publish.yml, environment release"), which Open
+      # VSX exchanges for a publishing token that expires within minutes. Nothing is stored.
+      id-token: write
+    steps:
+      # Only for tools/ovsx's lockfile; no credential is left behind.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: aios-glass-vsix
+
+      - name: The package is the one the build job made
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$SHA256  aios-glass.vsix" | sha256sum -c -
+
+      # Trusted publishing, with no token passed: ovsx uses a token whenever one is given (-p or
+      # OVSX_PAT), and only exchanges the OIDC identity when none is. ovsx from a committed lockfile
+      # (tools/ovsx), installed with no install scripts.
+      - name: Publish to Open VSX (trusted publishing)
+        if: needs.build.outputs.exists == 'false'
+        run: |
+          npm ci --ignore-scripts --prefix tools/ovsx
+          tools/ovsx/node_modules/.bin/ovsx publish aios-glass.vsix --trusted-publishing
 
       # A GitHub Release used to be a SECOND, HAND-DONE act after the tag, and the
       # roadmap carried a row for exactly the divergence that invites — one release whose
@@ -82,6 +142,7 @@ jobs:
       - name: Cut the GitHub Release from the same tag
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" --title "AIOS Glass $TAG" --generate-notes --verify-tag \

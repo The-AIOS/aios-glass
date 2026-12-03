@@ -14,6 +14,7 @@
  * doubt (no file, no block, a profile without support) answers false, which keeps today's command.
  */
 import * as path from 'path';
+import { quoteFor, spawnOption, typedShellFor } from '../core/spawnShell';
 
 /* A banner counts only at the START of a line, which is how the installer writes it. The installer's
    own source also names the banners inside comments and match patterns (indented, or mid-line); a
@@ -39,10 +40,10 @@ export function blockAcceptsAddDir(block: string | undefined, shell: 'posix' | '
 }
 
 /** The startup files the installer writes to: the one it picks for $SHELL, or both PowerShell profiles. */
-export function wrapperStartupFiles(platform: NodeJS.Platform, home: string, env: Record<string, string | undefined>): string[] {
+export function wrapperStartupFiles(platform: NodeJS.Platform, home: string, env: Record<string, string | undefined>, shellPath?: string): string[] {
   /* The given platform's separators, whatever host computes the answer. */
   const p = platform === 'win32' ? path.win32 : path.posix;
-  if (platform === 'win32') {
+  if (typedShellFor(platform, shellPath) === 'powershell') {
     const docs = [p.join(home, 'Documents')];
     if (env.OneDrive) docs.push(p.join(env.OneDrive, 'Documents'));   // a redirected Documents folder
     return docs.flatMap((d) => [
@@ -50,8 +51,10 @@ export function wrapperStartupFiles(platform: NodeJS.Platform, home: string, env
       p.join(d, 'WindowsPowerShell', 'Microsoft.PowerShell_profile.ps1'),
     ]);
   }
-  // Same rule as install-wrappers.sh: bash → .bashrc, anything else → .zshrc.
-  return [p.join(home, p.basename(env.SHELL || '') === 'bash' ? '.bashrc' : '.zshrc')];
+  /* Same rule as install-wrappers.sh: bash → .bashrc, anything else → .zshrc. On Windows the
+     terminal's own shell names it (Git Bash: aios-glass#62); elsewhere $SHELL, as the installer reads. */
+  const sh = platform === 'win32' ? String(shellPath ?? '').split(/[\\/]/).pop()!.toLowerCase().replace(/\.exe$/, '') : p.basename(env.SHELL || '');
+  return [p.join(home, sh === 'bash' ? '.bashrc' : '.zshrc')];
 }
 
 /**
@@ -60,11 +63,39 @@ export function wrapperStartupFiles(platform: NodeJS.Platform, home: string, env
  * cannot know which edition's terminal will run the command.
  */
 export function addDirFlag(dir: string, platform: NodeJS.Platform, home: string,
-  env: Record<string, string | undefined>, read: (f: string) => string | undefined): string {
-  if (!dir || dir.includes("'")) return '';
-  const blocks = wrapperStartupFiles(platform, home, env).map((f) => wrapperBlock(read(f))).filter((b): b is string => !!b);
+  env: Record<string, string | undefined>, read: (f: string) => string | undefined, shellPath?: string): string {
+  /* A folder holding any quote is not granted (doubt answers no). PowerShell also ends a
+     single-quoted string at a typographic quote, so those count too (C:\Users\D’Arcy). */
+  if (!dir || /['\u2018\u2019\u201a\u201b]/.test(dir)) return '';
+  const blocks = wrapperStartupFiles(platform, home, env, shellPath).map((f) => wrapperBlock(read(f))).filter((b): b is string => !!b);
   if (!blocks.length) return '';
-  const shell = platform === 'win32' ? 'powershell' : 'posix';
+  const shell = typedShellFor(platform, shellPath);
   if (!blocks.every((b) => blockAcceptsAddDir(b, shell))) return '';
-  return shell === 'powershell' ? `-AddDir '${dir}' ` : `--add-dir '${dir}' `;
+  return `${spawnOption('add-dir', shell)} ${quoteFor(dir, shell)} `;
+}
+
+/**
+ * Does this block's `spawn` start a session with NO model flag when asked? (aios-app#230.)
+ * Canonical's wrapper always passes `--model` (its pin) unless told `spawn --inherit-model`
+ * (zsh/bash) or `spawn -InheritModel` (PowerShell). Same rule as the folder grant: an older
+ * wrapper takes the unknown flag as the worker's name, so it is typed only when the wrapper the
+ * shell will run has it.
+ */
+export function blockAcceptsInheritModel(block: string | undefined, shell: 'posix' | 'powershell'): boolean {
+  if (!block) return false;
+  return shell === 'posix' ? /^\s*--inherit-model\)/m.test(block) : /\[switch\]\s*\$InheritModel\b/.test(block);
+}
+
+/**
+ * The flag that makes a typed `spawn` start on the operator's saved model, or '' when the installed
+ * wrapper cannot take it (then the worker starts on the wrapper's pin, as before). On Windows every
+ * profile that carries the wrapper must support it, as for the folder grant.
+ */
+export function inheritModelFlag(platform: NodeJS.Platform, home: string,
+  env: Record<string, string | undefined>, read: (f: string) => string | undefined, shellPath?: string): string {
+  const blocks = wrapperStartupFiles(platform, home, env, shellPath).map((f) => wrapperBlock(read(f))).filter((b): b is string => !!b);
+  if (!blocks.length) return '';
+  const shell = typedShellFor(platform, shellPath);
+  if (!blocks.every((b) => blockAcceptsInheritModel(b, shell))) return '';
+  return `${spawnOption('inherit-model', shell)} `;
 }

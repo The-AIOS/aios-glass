@@ -2,7 +2,7 @@
   "name": "aios-glass",
   "displayName": "AIOS Glass",
   "description": "A friendly glass layer over the AIOS — run rituals, browse agents, manage spaces, all from inside Antigravity. Glass, not engine.",
-  "version": "0.5.17",
+  "version": "0.5.19",
   "publisher": "the-aios",
   "license": "GPL-2.0-or-later",
   "repository": {
@@ -532,6 +532,19 @@
           ],
           "default": "banner",
           "markdownDescription": "How a session blocked on you reaches you outside the terminal. Work that FINISHED while you were away only ever adds to the counter — never a notification. Separate from Claude Code's own `inputNeededNotifEnabled`/`agentPushNotifEnabled`, which push to your phone."
+        },
+        "aiosGlass.sessionScope": {
+          "type": "string",
+          "enum": [
+            "all",
+            "app"
+          ],
+          "enumDescriptions": [
+            "Every session that is not headless or background, in every window (default)",
+            "The AIOS App's scope, per window: a session in a terminal of this window, a primary session from USER.md, one the inbox messaged in the last 14 days, or one running inside the framework, an App workspace folder or a folder open in this window"
+          ],
+          "default": "all",
+          "markdownDescription": "Which sessions Home, the attention bell, the session picker and \"Close sessions\" list. `all` lists every session that is not headless or background; `app` lists only the operator's sessions by the AIOS App's rule, so Glass and the App count the same. The inbox (`send`, `kill`, `resume`) reaches every session either way."
         }
       }
     },
