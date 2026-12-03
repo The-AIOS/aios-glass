@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A session started in a terminal you open from Glass shows in the sessions list again, when your editor was itself started from a Claude Code session.** Such an editor hands its terminals that session's variables. In a terminal opened with the New Terminal command, Home's terminal button or the Files view's "open a terminal here", a `claude` then ran as the outer session's child. It kept no transcript and could not be resumed, and it had no entry for the sessions list or the bus. Glass's own session terminals already cleared this. Now every terminal Glass opens removes `CLAUDE_CODE_CHILD_SESSION` and `CLAUDE_AGENT_NAME` from what it inherits, as the AIOS App does for its panes. Your shell profile is unchanged (The-AIOS/aios-glass#70).
+
 ## [0.5.19] — 2026-12-02
 
 > **Choose when accounts rotate, list the sessions the App lists, and a model picker that follows the framework.** Parity with the AIOS App 0.18.1; ships with framework v0.8.22, which the rotation setting needs; the picker reads the framework's models from v0.8.21 on. Open VSX updates Glass for you.

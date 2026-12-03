@@ -27,7 +27,8 @@ import { t } from '../i18n';
 import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
 import { quoteFor, spawnOption, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
-import { glassTerminalShell, recordedDialect, DIALECT_ENV, type GlassTerminalShell } from '../core/terminalShell';
+import { glassTerminalShell, recordedDialect, type GlassTerminalShell } from '../core/terminalShell';
+import { sessionTerminalEnv } from '../core/terminalEnv';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
 import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable, primePpidTable } from '../agents/ppidTable';
 
@@ -81,18 +82,11 @@ function newTerminal(style?: TermStyle): vscode.Terminal {
     //    keystrokes). Needed because a Glass terminal INHERITS $CLAUDECODE when the IDE was
     //    launched from a Claude session, so the wrapper's $CLAUDECODE check alone can't tell
     //    "Glass-made" from "a real Claude session" — this marker does.
-    //  • CLAUDE_CODE_CHILD_SESSION: null — CLEAR the inherited child-session marker (the IDE,
-    //    or Glass, may inherit it). Left set, it turns OFF transcript saving AND the session
-    //    registry for EVERY session Glass launches — which makes them invisible to the Running
-    //    card and non-resumable. null removes the var from the child terminal's env.
-    //  • CLAUDE_CODE_FORCE_SESSION_PERSIST — force a persisted, resumable, Glass-visible session.
+    //  • CLAUDE_CODE_CHILD_SESSION and CLAUDE_AGENT_NAME: null — CLEAR what the IDE inherited from a
+    //    Claude session. Left set, the marker turns OFF transcript saving AND the session registry, which
+    //    makes a session invisible to the Running card and non-resumable (core/terminalEnv, aios-glass#70).
     // (2026-07-23)
-    env: {
-      AIOS_GLASS_TERM: '1',
-      [DIALECT_ENV]: sh.dialect,   // the dialect of the shell it runs, read back by every line typed into it later
-      CLAUDE_CODE_CHILD_SESSION: null,
-      CLAUDE_CODE_FORCE_SESSION_PERSIST: '1',
-    },
+    env: sessionTerminalEnv(sh.dialect),   // records the dialect of the shell it runs, read back by every line typed into it later
   });
 }
 
