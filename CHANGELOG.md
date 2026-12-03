@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **A session can show you a file in a Glass editor tab** (spawn-inbox contract 5, the `open` verb; The-AIOS/aios-app#198). A session that used to open a note with the system opener, which handed it to whatever app your computer has for `.md`, asks Glass instead. The file opens as a read-only copy, with a lock and a line saying why it cannot be written; "Open to edit" in the title bar opens the real file your usual way. Glass keeps your cursor where it is, never brings its window forward, and never reloads the copy from disk. Only files inside the framework folder (your vault included) can be opened this way, and never a secret by its name (environment files, keys, tokens, anything under `.git`, `.obsidian` or `agent-secrets`), a binary, an executable, or a file with a second hard link; a session gets five a minute. Images open in VS Code's own image preview; a PDF is refused, since Glass has no viewer of its own that keeps one inert. "Open to edit" checks the file again first, and opens nothing if it changed. The framework folder is read when the window starts: after changing it, reload the window. The rules are the framework's `inbox-contract-5.md`, decided by the shared `@the-aios/core/openRequest`, the same code as the AIOS App. The README stamp stays at contract 4 until both surfaces ship the verb.
+
 ## [0.5.19] — 2026-12-02
 
 > **Choose when accounts rotate, list the sessions the App lists, and a model picker that follows the framework.** Parity with the AIOS App 0.18.1; ships with framework v0.8.22, which the rotation setting needs; the picker reads the framework's models from v0.8.21 on. Open VSX updates Glass for you.
