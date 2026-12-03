@@ -31,7 +31,7 @@ function calls(): Array<{ where: string; args: string }> {
       if (/^\s*(\/\/|\*|\/\*)/.test(before) || /\/\//.test(before)) continue;   // a comment about it, not a call
       let depth = 1, i = m.index + m[0].length;
       for (; i < src.length && depth > 0; i++) { if (src[i] === '(') depth++; else if (src[i] === ')') depth--; }
-      out.push({ where: `${path.relative(SRC, file)}:${src.slice(0, m.index).split('\n').length}`, args: src.slice(m.index + m[0].length, i - 1) });
+      out.push({ where: `${path.relative(SRC, file).split(path.sep).join('/')}:${src.slice(0, m.index).split('\n').length}`, args: src.slice(m.index + m[0].length, i - 1) });
     }
   }
   return out;
