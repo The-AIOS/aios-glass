@@ -12,6 +12,8 @@
  *
  * `null` removes a variable from the terminal's environment (vscode TerminalOptions.env).
  */
+import { DIALECT_ENV } from './terminalShell';
+
 export const INHERITED_SESSION_VARS = ['CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_AGENT_NAME'] as const;
 
 type TermEnv = Record<string, string | null>;
@@ -36,10 +38,12 @@ export function plainTerminalEnv(): TermEnv {
  * A terminal Glass opens to run a session or a ritual (rituals/runner.ts newTerminal), in a shell Glass
  * chose (core/terminalShell):
  *   - AIOS_GLASS_TERM marks it, so the `spawn` wrapper boots a worker in place, and Glass may type into it.
+ *   - AIOS_GLASS_DIALECT (DIALECT_ENV) records the dialect of the shell it runs, read back by every line typed into
+ *     it later (aios-glass#62).
  *   - CLAUDE_CODE_FORCE_SESSION_PERSIST: kept as it was. Claude Code 2.1.333 reads only
  *     CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, so this one does nothing; the removal above is what keeps the
  *     record. Turning the real setting on is its own decision, not part of this fix.
  */
-export function sessionTerminalEnv(): TermEnv {
-  return { AIOS_GLASS_TERM: '1', ...cleared(), CLAUDE_CODE_FORCE_SESSION_PERSIST: '1' };
+export function sessionTerminalEnv(dialect: string): TermEnv {
+  return { AIOS_GLASS_TERM: '1', [DIALECT_ENV]: dialect, ...cleared(), CLAUDE_CODE_FORCE_SESSION_PERSIST: '1' };
 }

@@ -11,7 +11,7 @@ import { execFile } from 'child_process';
 import { claudeConfigDir, claudeJsonPath, swapMarkerPath } from '../agents/claudeDir';
 import { listRunningAgents, listOperatorSessions } from '../agents/running';
 import { processStartMs } from '../agents/procStart';
-import { killPlan, killLeftOpen, noteTab, pruneLedger, renamedTabs, retitleTab, tabsLeftBy, type KillOutcome, type TabLedger } from './endedTabs';
+import { killPlan, killLeftOpen, noteTab, pruneLedger, renamedTabs, retitleTab, tabsLeftBy, bindingsToRecord, needsFreshRead, type Candidate, type KillOutcome, type TabLedger } from './endedTabs';
 import { needsPointer, pointerText, byteLength, isStalePayload, hasControlChar } from '../core/busPayload';
 import { recordTyped } from '../bus/busSent';
 import { discoverAgents, iconForAgent } from '../agents/agents';
@@ -27,10 +27,10 @@ import { t } from '../i18n';
 import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
 import { quoteFor, spawnOption, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
-import { glassTerminalShell, type GlassTerminalShell } from '../core/terminalShell';
+import { glassTerminalShell, recordedDialect, type GlassTerminalShell } from '../core/terminalShell';
 import { sessionTerminalEnv } from '../core/terminalEnv';
 import { matchTerminal, type TerminalRef, ancestorsOf } from './terminalMatch';
-import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable } from '../agents/ppidTable';
+import { ppidTable, readPpidTable, readTtyTable, invalidatePpidTable, primePpidTable } from '../agents/ppidTable';
 
 /**
  * The core "glass" mechanic: a click launches an existing AIOS command via
@@ -86,7 +86,7 @@ function newTerminal(style?: TermStyle): vscode.Terminal {
     //    Claude session. Left set, the marker turns OFF transcript saving AND the session registry, which
     //    makes a session invisible to the Running card and non-resumable (core/terminalEnv, aios-glass#70).
     // (2026-07-23)
-    env: sessionTerminalEnv(),
+    env: sessionTerminalEnv(sh.dialect),   // records the dialect of the shell it runs, read back by every line typed into it later
   });
 }
 
@@ -161,10 +161,11 @@ const untypable = (text: string, what: string): boolean =>
 /** A worker's name as the spawn wrapper accepts it. Anything else is refused before it is typed. */
 const WORKER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;   // never a leading '-': the wrapper refuses it, and a shell reads it as an option
 
-/** A terminal Glass opened itself (newTerminal marks it), so its shell is the one glassShell chose. */
-function isGlassTerminal(term: vscode.Terminal): boolean {
-  const o = term.creationOptions as vscode.TerminalOptions;
-  return o?.env?.AIOS_GLASS_TERM === '1';
+/** The dialect of a terminal's shell, as Glass recorded it when it opened the terminal (newTerminal). Undefined for a
+ *  terminal Glass did not open; on macOS and Linux every terminal is taken as POSIX, as before. */
+function terminalDialect(term: vscode.Terminal): TypedShell | undefined {
+  const d = recordedDialect((term.creationOptions as vscode.TerminalOptions)?.env ?? undefined);
+  return d ?? (process.platform === 'win32' ? undefined : 'posix');
 }
 
 async function runInSession(slash: string, style?: TermStyle): Promise<void> {
@@ -177,14 +178,16 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
     target.terminal.sendText(slash);
     return;
   }
-  /* A shell line goes only into a shell whose dialect is known (aios-glass#62). On Windows a terminal
-     Glass did not open can be Command Prompt, which reads none of the quoting below, so the line opens
-     a Glass terminal of its own instead. */
-  if (!target.isNew && process.platform === 'win32' && !isGlassTerminal(target.terminal)) {
+  /* A shell line goes only into a shell whose dialect is known (aios-glass#62), and it is spelled for THAT shell: the
+     dialect Glass recorded when it opened the terminal, not today's default (from the review). On Windows a terminal
+     Glass did not open can be Command Prompt, which reads none of the quoting below, so the line opens a Glass
+     terminal of its own instead. */
+  if (!target.isNew && terminalDialect(target.terminal) === undefined) {
     log(`run '${slash}': the chosen terminal was not opened by Glass, so its shell is unknown; opening a Glass terminal for it`);
     target = { terminal: newTerminal(style), isNew: true };
     target.terminal.show();
   }
+  const dialect = terminalDialect(target.terminal) ?? typedShell();
   // New Claude session. Name it (--name) when the style carries a clean session
   // token, so the session shows correctly in Glass's running list — session name
   // = terminal name. (No --remote-control: governed globally by settings.json.)
@@ -196,7 +199,7 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
     try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: n }); afterOwnRename(target.terminal); } catch { /* command unavailable — best effort */ }
   }
   const nameArg = n && /^[a-z0-9][a-z0-9-]*$/.test(n) ? `--name ${n} ` : '';
-  const line = `${claudeBin()} ${nameArg}${shellQuote(slash)}`;
+  const line = `${claudeBin()} ${nameArg}${quoteFor(slash, dialect)}`;
   if (await nameHeld(line)) return;
   target.terminal.sendText(line);
 }
@@ -319,12 +322,20 @@ export async function noteLiveSessions(agents: readonly { name: string; pid: num
   const ppidOf = await ppidTable(agents.map((a) => a.pid));
   if (ppidOf.size === 0) return;
   const open = await openShellPids();
+  const cands: Candidate[] = [];
   for (const a of agents) {
     if (a.name === '(unnamed)') continue;   // no name to kill it by
     const anc = ancestorsOf(a.pid, ppidOf);
     const hit = open.find((o) => anc.has(o.shellPid));
-    if (hit) rememberTab(hit.shellPid, { name: a.name, sessionId: a.sessionId, tabName: hit.term.name });
+    if (hit) cands.push({ pid: a.pid, name: a.name, sessionId: a.sessionId, shellPid: hit.shellPid, tabName: hit.term.name });
   }
+  /* #63: a new or changed binding is confirmed by a fresh table before it is recorded (bindingsToRecord).
+     On macOS and Linux ppidTable is already fresh, so the same table serves. */
+  const fresh = process.platform === 'win32' && needsFreshRead(cands, tabLedger) ? await readPpidTable() : ppidOf;
+  /* The fresh read becomes the cached table, so a binding it refuted is not offered (and rescanned) again on every tick
+     until the old cache expires (from the review). */
+  if (fresh !== ppidOf) primePpidTable(fresh);
+  for (const c of bindingsToRecord(cands, tabLedger, fresh, ancestorsOf)) rememberTab(c.shellPid, { name: c.name, sessionId: c.sessionId, tabName: c.tabName });
 }
 
 /* Issue 95 — never start a second session under a name a live session already holds.
@@ -493,7 +504,7 @@ export async function launchSpawn(name: string, task?: string, opts?: { model?: 
   let inlineTask = taskText;
   /* A control character (CR and LF among them) is never typed: see core/busPayload CONTROL_CHAR. */
   /* …and a word PowerShell would split on its way to a native program (core/spawnShell, aios-glass#62). */
-  if (taskText && (hasControlChar(taskText) || taskText.length > 240 || splitsAsNativeArg(taskText, typedShell()))) {
+  if (taskText && (hasControlChar(taskText) || taskText.length > 240 || splitsAsNativeArg(taskText, typedShell(), process.platform))) {
     try {
       /* A private run file (privateRun: ~/.aios/run, never the shared /tmp on Linux), so no other
          local user can plant the instructions a worker follows. A refusal lands in the catch below. */
@@ -591,7 +602,7 @@ export async function launchResumeSession(name: string, sessionId: string, promp
   const text = prompt?.trim() ?? '';
   let inline = text;
   let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir
-  if (text && (hasControlChar(text) || text.length > 240 || splitsAsNativeArg(text, typedShell()))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
+  if (text && (hasControlChar(text) || text.length > 240 || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
     try {
       const f = writeHandoffFile(`aios-resume-task-${name}.md`, text);   // private run file (privateRun)
       taskFile = f;
@@ -964,7 +975,7 @@ export async function askAios(intent: string): Promise<void> {
   const shell = typedShell();
   let inline = prompt;
   let taskFile: string | undefined;
-  if (hasControlChar(prompt) || splitsAsNativeArg(prompt, shell)) {
+  if (hasControlChar(prompt) || splitsAsNativeArg(prompt, shell, process.platform)) {
     try { taskFile = writeHandoffFile(`aios-ask-task-${name}.md`, prompt); inline = `Read ${taskFile} and follow the instructions inside.`; }
     catch (e) {
       void vscode.window.showErrorMessage(`AIOS Glass: could not write the Ask AIOS prompt safely, so nothing was started: ${(e as Error).message}`);

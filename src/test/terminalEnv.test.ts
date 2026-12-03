@@ -39,13 +39,14 @@ function calls(): Array<{ where: string; args: string }> {
 
 test('the inherited session marker and agent name are removed (null removes a variable from a terminal)', () => {
   assert.deepEqual([...INHERITED_SESSION_VARS], ['CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_AGENT_NAME']);
-  for (const env of [plainTerminalEnv(), sessionTerminalEnv()]) {
+  for (const env of [plainTerminalEnv(), sessionTerminalEnv('pwsh')]) {
     for (const k of INHERITED_SESSION_VARS) assert.equal(env[k], null, k);
   }
 });
 
 test('only a session terminal is marked as one Glass types into; a plain terminal keeps the operator\'s shell unmarked', () => {
-  assert.equal(sessionTerminalEnv().AIOS_GLASS_TERM, '1');
+  assert.equal(sessionTerminalEnv('pwsh').AIOS_GLASS_TERM, '1');
+  assert.equal(sessionTerminalEnv('pwsh').AIOS_GLASS_DIALECT, 'pwsh', 'aios-glass#62: the session terminal records its dialect');
   assert.equal('AIOS_GLASS_TERM' in plainTerminalEnv(), false, 'aios-glass#62: the marker means Glass knows the dialect');
 });
 
@@ -55,8 +56,8 @@ test('EVERY createTerminal in src/ passes the env, and they are the four known t
   assert.deepEqual(where, ['extension.ts', 'files/filesView.ts', 'home/homePanel.ts', 'rituals/runner.ts'],
     'a new terminal is welcome; add it here once it passes the env below');
   for (const c of found) {
-    assert.match(c.args, /\benv:\s*(plainTerminalEnv|sessionTerminalEnv)\(\)/, `${c.where} opens a terminal that inherits the editor's session`);
+    assert.match(c.args, /\benv:\s*(plainTerminalEnv\(\)|sessionTerminalEnv\(sh\.dialect\))/, `${c.where} opens a terminal that inherits the editor's session`);
   }
   const runner = found.find((c) => c.where.startsWith('rituals/runner.ts'))!;
-  assert.match(runner.args, /env:\s*sessionTerminalEnv\(\)/, 'the session terminal keeps its marker');
+  assert.match(runner.args, /env:\s*sessionTerminalEnv\(sh\.dialect\)/, 'the session terminal keeps its marker');
 });
