@@ -15,6 +15,7 @@ import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
 import { askCmd } from '../bus/launchCmd';
 import { claudeDirForDocs } from '../agents/claudeDir';
 import { glassTerminalShell, pathInsertion, shellProgram, recordedDialect, DIALECT_ENV } from '../core/terminalShell';
+import { sessionTerminalEnv } from '../core/terminalEnv';
 
 const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
 
@@ -107,7 +108,8 @@ test('a Command Prompt default opens Windows PowerShell, and the line is spelled
   assert.match(runner, /const d = recordedDialect\(\(term\.creationOptions as vscode\.TerminalOptions\)\?\.env \?\? undefined\);\n\s*return d \?\? \(process\.platform === 'win32' \? undefined : 'posix'\);/);
   assert.match(runner, /const dialect = terminalDialect\(target\.terminal\) \?\? typedShell\(\);/);
   assert.match(runner, /const line = `\$\{claudeBin\(\)\} \$\{nameArg\}\$\{quoteFor\(slash, dialect\)\}`;/);
-  assert.match(runner, /AIOS_GLASS_TERM: '1',\n\s*\[DIALECT_ENV\]: sh\.dialect,/, 'newTerminal records the dialect of the shell it opens');
+  assert.match(runner, /env: sessionTerminalEnv\(sh\.dialect\)/, 'newTerminal records the dialect of the shell it opens');
+  assert.equal(sessionTerminalEnv('cmd')[DIALECT_ENV], 'cmd', 'through the env every session terminal starts from (aios-glass#70)');
   assert.equal(DIALECT_ENV, 'AIOS_GLASS_DIALECT');
   assert.equal(recordedDialect({ AIOS_GLASS_DIALECT: 'posix' }), 'posix');
   assert.equal(recordedDialect({ AIOS_GLASS_DIALECT: 'powershell' }), 'powershell');
