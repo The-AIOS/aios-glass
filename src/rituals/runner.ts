@@ -602,7 +602,11 @@ export async function launchResumeSession(name: string, sessionId: string, promp
   const text = prompt?.trim() ?? '';
   let inline = text;
   let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir
-  if (text && (hasControlChar(text) || text.length > 240 || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
+  /* A prompt that starts with `-` goes by file too, however short: inline it is claude's prompt argument,
+     and claude parses an argument that starts with a dash as an option (`--permission-mode=…` would set
+     that mode). The read-the-file line can never start with one. A spawn needs no such rule: the wrapper
+     puts its own preamble first. */
+  if (text && (hasControlChar(text) || text.length > 240 || text.startsWith('-') || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
     try {
       const f = writeHandoffFile(`aios-resume-task-${name}.md`, text);   // private run file (privateRun)
       taskFile = f;
