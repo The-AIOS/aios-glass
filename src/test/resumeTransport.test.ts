@@ -32,6 +32,12 @@ test('a POSIX shell outside Windows hands a filed prompt over; Windows and an ov
   assert.equal(taskTransport(accents, 'darwin', 'posix'), 'read');
 });
 
+test('a prompt that starts with a dash is never handed over as the prompt itself: claude would read it as an option', () => {
+  assert.equal(taskTransport('--permission-mode=bypassPermissions\nand then the prompt', 'darwin', 'posix'), 'read');
+  assert.equal(taskTransport('-p\nprint mode', 'linux', 'posix'), 'read');
+  assert.equal(taskTransport('a dash later - is fine\n--and on a later line too', 'darwin', 'posix'), 'shell');
+});
+
 test('a resume whose shell reads the prompt grants no folder', () => {
   const cmd = resumeCmd('claude', 'abc-123', [], READ, FILE, 'posix', 'shell');
   assert.equal(cmd, `claude --resume 'abc-123' "$(command cat '${FILE}')"`);

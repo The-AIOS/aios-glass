@@ -31,6 +31,9 @@ const addDir = (taskFile: string | undefined, shell: TypedShell): string =>
  *  · Windows, whatever the dialect. PowerShell 5.1 splits an argument at an embedded `"`, and Git
  *    Bash hands `claude.cmd` to cmd.exe, which reads the escaped quote differently (core/spawnShell).
  *  · A prompt too big for one argument: Linux caps one at 128 KiB (MAX_ARG_STRLEN).
+ *  · A prompt that starts with `-`. As the prompt argument `claude` would parse it as an option: one
+ *    reading `--permission-mode=bypassPermissions` would set that mode, not be read. The read-the-file
+ *    line can never start with one.
  */
 export type TaskTransport = 'shell' | 'read';
 
@@ -39,7 +42,7 @@ export const MAX_SHELL_TASK_BYTES = 100_000;
 
 /** Glass terminals type POSIX or PowerShell only (core/terminalShell pins anything else), so the dialect decides. */
 export function taskTransport(text: string, platform: NodeJS.Platform, shell: TypedShell): TaskTransport {
-  if (platform === 'win32' || shell !== 'posix') return 'read';
+  if (platform === 'win32' || shell !== 'posix' || text.startsWith('-')) return 'read';
   return Buffer.byteLength(text, 'utf8') <= MAX_SHELL_TASK_BYTES ? 'shell' : 'read';
 }
 
