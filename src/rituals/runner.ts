@@ -20,7 +20,7 @@ import { swallow, log } from '../log';
 import { askSessionName, identityNamesIn } from '../core/sessionName';
 import { writeHandoffFile } from '../bus/handoffDir';   // aios#231: one private folder per handed-over file
 import { addDirFlag, inheritModelFlag } from '../bus/wrapperCaps';
-import { askCmd, resumeCmd, healthHelpCmd } from '../bus/launchCmd';
+import { askCmd, resumeCmd, healthHelpCmd, taskTransport, type TaskTransport } from '../bus/launchCmd';
 import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarget';
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
@@ -607,7 +607,8 @@ export async function launchResumeSession(name: string, sessionId: string, promp
      crash the host. Long prompts go through a file; refusing beats silently shortening. */
   const text = prompt?.trim() ?? '';
   let inline = text;
-  let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir
+  let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir, unless the shell reads it (via)
+  let via: TaskTransport | undefined;
   if (text && (hasControlChar(text) || text.length > 240 || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
     try {
       const f = writeHandoffFile(`aios-resume-task-${name}.md`, text);   // private run file (privateRun)
@@ -623,12 +624,17 @@ export async function launchResumeSession(name: string, sessionId: string, promp
       log(`resume '${name}': ABORTED — prompt file unwritable and truncating is not an option`);
       return;
     }
+    /* In a POSIX shell outside Windows the shell reads the file into the prompt, so the session is
+       granted no folder and Claude Code has no folder-trust question to stop a background resume on
+       (bus/launchCmd TaskTransport). What it receives first is then the prompt itself. */
+    via = taskTransport(text, process.platform, typedShell());
+    if (via === 'shell') inline = text;
   }
   /* QUOTED — the id is a filename read off disk and this string is typed into a live shell.
      core/resumeTarget already refuses an unsafe id; one guard is a policy, two is a boundary. */
   if (bus && inline) recordTyped(inline, name, 'resume', from);
-  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, typedShell()), { name, icon, color: 'terminal.ansiBlue' }, name);
-  log(`resume '${name}' → session ${sessionId.slice(0, 8)}${inline ? ' with prompt' : ''}`);
+  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, typedShell(), via), { name, icon, color: 'terminal.ansiBlue' }, name);
+  log(`resume '${name}' → session ${sessionId.slice(0, 8)}${inline ? ' with prompt' : ''}${taskFile ? (via === 'shell' ? ' (via file, read by the shell)' : ' (via file)') : ''}`);
 }
 
 /**
