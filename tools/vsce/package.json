@@ -4,5 +4,8 @@
   "description": "Pinned @vscode/vsce for the publish workflow, installed with npm ci --ignore-scripts from the committed lockfile (#50).",
   "dependencies": {
     "@vscode/vsce": "4.1.1"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8"
   }
 }
