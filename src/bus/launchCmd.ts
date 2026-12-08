@@ -8,7 +8,7 @@
  * claude binary's and the same everywhere, but PowerShell quotes differently from zsh and bash.
  */
 import { addDirArgs } from '../core/addDir';
-import { quoteFor, type TypedShell } from '../core/spawnShell';
+import { quoteFor, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
 
 const addDir = (taskFile: string | undefined, shell: TypedShell): string =>
   addDirArgs(taskFile).map((a, i) => ` ${i ? quoteFor(a, shell) : a}`).join('');
@@ -75,4 +75,29 @@ export function healthHelpCmd(bin: string, taskFile: string, prompt: string, she
 /** Ask AIOS: `claude [--add-dir <run dir>] --name <name> <prompt>`; the prompt points at `taskFile` when it went by file. */
 export function askCmd(bin: string, name: string, prompt: string, taskFile: string | undefined, shell: TypedShell): string {
   return `${bin}${addDir(taskFile, shell)} --name ${quoteFor(name, shell)} ${quoteFor(prompt, shell)}`;
+}
+
+/** A session name runInSession may put on the line unquoted, as before. */
+const SESSION_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * runInSession's line for a new session (aios-glass#72): `claude [--add-dir <run dir>] [--name <name>] <text>`.
+ * Text the terminal's shell would split or expand on its way to `claude` (core/spawnShell splitsAsNativeArg: a `"`
+ * or a trailing `\` in PowerShell; `" % & | < > ^ !` in Git Bash on Windows, where npm's claude.cmd goes through
+ * cmd.exe) goes by file, the way a spawn's task, a resume's prompt and Ask AIOS do, and the line points at it. Text
+ * that starts with `-` goes by file too, as a resume's prompt does (taskTransport above); the pointer never starts with
+ * one. Anything else, every fixed slash command among it, is typed as before. `write` writes the private run file and
+ * returns its path (bus/handoffDir writeHandoffFile); it throws when the file cannot be written safely, and nothing is
+ * typed then.
+ */
+export function sessionLine(bin: string, name: string | undefined, text: string, shell: TypedShell,
+  platform: NodeJS.Platform, write: (fileName: string, content: string) => string): string {
+  const n = name && SESSION_NAME.test(name) ? name : '';
+  let inline = text;
+  let taskFile: string | undefined;
+  if (text.startsWith('-') || splitsAsNativeArg(text, shell, platform)) {
+    taskFile = write(`aios-session-task-${n || 'run'}.md`, text);
+    inline = `Read ${taskFile} and follow the instructions inside.`;
+  }
+  return `${bin}${addDir(taskFile, shell)} ${n ? `--name ${n} ` : ''}${quoteFor(inline, shell)}`;
 }
