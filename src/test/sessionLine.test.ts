@@ -58,6 +58,18 @@ test('macOS and Linux are unchanged: POSIX quoting carries every character', () 
   assert.deepEqual(r.files, []);
 });
 
+test('text that starts with - goes by file in every dialect, as a resume\'s prompt does; the line never ends on it', () => {
+  for (const [shell, platform] of [['posix', 'darwin'], ['posix', 'linux'], ['posix', 'win32'], ['powershell', 'win32']] as const) {
+    const r = recorder();
+    const line = sessionLine('claude', 'x', '-p hi', shell, platform, r.write);
+    assert.deepEqual(r.files, [['aios-session-task-x.md', '-p hi']], `${shell} ${platform}`);
+    assert.match(line, /^claude --add-dir '\/run\/h1' --name x 'Read \/run\/h1\/aios-session-task-x\.md and follow the instructions inside\.'$/, `${shell} ${platform}`);
+  }
+  const r = recorder();
+  assert.equal(sessionLine('claude', 'x', 'a - b', 'posix', 'darwin', r.write), before('claude', 'x', 'a - b', 'posix'), 'a dash inside the text is typed as before');
+  assert.deepEqual(r.files, []);
+});
+
 test('a file that cannot be written safely stops the line: nothing is returned to type', () => {
   assert.throws(() => sessionLine('claude', 'x', 'a "b"', 'powershell', 'win32', () => { throw new Error('refused'); }), /refused/);
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');

@@ -84,8 +84,9 @@ const SESSION_NAME = /^[a-z0-9][a-z0-9-]*$/;
  * runInSession's line for a new session (aios-glass#72): `claude [--add-dir <run dir>] [--name <name>] <text>`.
  * Text the terminal's shell would split or expand on its way to `claude` (core/spawnShell splitsAsNativeArg: a `"`
  * or a trailing `\` in PowerShell; `" % & | < > ^ !` in Git Bash on Windows, where npm's claude.cmd goes through
- * cmd.exe) goes by file, the way a spawn's task, a resume's prompt and Ask AIOS do, and the line points at it.
- * Anything else, every fixed slash command among it, is typed as before. `write` writes the private run file and
+ * cmd.exe) goes by file, the way a spawn's task, a resume's prompt and Ask AIOS do, and the line points at it. Text
+ * that starts with `-` goes by file too, as a resume's prompt does (taskTransport above); the pointer never starts with
+ * one. Anything else, every fixed slash command among it, is typed as before. `write` writes the private run file and
  * returns its path (bus/handoffDir writeHandoffFile); it throws when the file cannot be written safely, and nothing is
  * typed then.
  */
@@ -94,7 +95,7 @@ export function sessionLine(bin: string, name: string | undefined, text: string,
   const n = name && SESSION_NAME.test(name) ? name : '';
   let inline = text;
   let taskFile: string | undefined;
-  if (splitsAsNativeArg(text, shell, platform)) {
+  if (text.startsWith('-') || splitsAsNativeArg(text, shell, platform)) {
     taskFile = write(`aios-session-task-${n || 'run'}.md`, text);
     inline = `Read ${taskFile} and follow the instructions inside.`;
   }
