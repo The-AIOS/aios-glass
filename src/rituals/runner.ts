@@ -20,7 +20,7 @@ import { swallow, log } from '../log';
 import { askSessionName, identityNamesIn } from '../core/sessionName';
 import { writeHandoffFile } from '../bus/handoffDir';   // aios#231: one private folder per handed-over file
 import { addDirFlag, inheritModelFlag } from '../bus/wrapperCaps';
-import { askCmd, resumeCmd, healthHelpCmd } from '../bus/launchCmd';
+import { askCmd, resumeCmd, healthHelpCmd, sessionLine } from '../bus/launchCmd';
 import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarget';
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
@@ -198,8 +198,14 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
   if (!target.isNew && n) {
     try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: n }); afterOwnRename(target.terminal); } catch { /* command unavailable — best effort */ }
   }
-  const nameArg = n && /^[a-z0-9][a-z0-9-]*$/.test(n) ? `--name ${n} ` : '';
-  const line = `${claudeBin()} ${nameArg}${quoteFor(slash, dialect)}`;
+  /* Text this shell would split on its way to `claude` goes by file (bus/launchCmd sessionLine, aios-glass#72). */
+  let line: string;
+  try { line = sessionLine(claudeBin(), n, slash, dialect, process.platform, writeHandoffFile); }
+  catch (e) {
+    void vscode.window.showErrorMessage(`AIOS Glass: could not write the command to a private file, so nothing was started: ${(e as Error).message}`);
+    log(`run: ABORTED — the command file was not written safely (${(e as Error).message}); typing it inline is not an option`);
+    return;
+  }
   if (await nameHeld(line)) return;
   target.terminal.sendText(line);
 }
