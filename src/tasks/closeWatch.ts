@@ -5,7 +5,7 @@
  * Pure and vscode-free so it can be tested without an editor host; closeAll.ts owns the
  * polling, the terminals and the disposal.
  */
-import { isBlockedStatus, sessionKey } from '../core/attention';
+import { isBlockedStatus, sessionKey } from '@the-aios/core/attention';
 
 /** The slice of a registry record this module reads. */
 export interface WatchedSession {

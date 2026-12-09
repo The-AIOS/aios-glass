@@ -12,19 +12,19 @@ import { claudeConfigDir, claudeJsonPath, swapMarkerPath } from '../agents/claud
 import { listRunningAgents, listOperatorSessions } from '../agents/running';
 import { processStartMs } from '../agents/procStart';
 import { killPlan, killLeftOpen, noteTab, pruneLedger, renamedTabs, retitleTab, tabsLeftBy, bindingsToRecord, needsFreshRead, type Candidate, type KillOutcome, type TabLedger } from './endedTabs';
-import { needsPointer, pointerText, byteLength, isStalePayload, hasControlChar } from '../core/busPayload';
+import { needsPointer, pointerText, byteLength, isStalePayload, hasControlChar } from '@the-aios/core/busPayload';
 import { recordTyped } from '../bus/busSent';
 import { discoverAgents, iconForAgent } from '../agents/agents';
 import { primaryName } from '../home/vault';
 import { swallow, log } from '../log';
-import { askSessionName, identityNamesIn } from '../core/sessionName';
+import { askSessionName, identityNamesIn } from '@the-aios/core/sessionName';
 import { writeHandoffFile } from '../bus/handoffDir';   // aios#231: one private folder per handed-over file
 import { addDirFlag, inheritModelFlag } from '../bus/wrapperCaps';
 import { askCmd, resumeCmd, healthHelpCmd } from '../bus/launchCmd';
-import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarget';
+import { latestAgentName, pickResume, staleResumeName } from '@the-aios/core/resumeTarget';
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
-import { nameStartedBy, heldElsewhere } from '../core/nameHolder';
+import { nameStartedBy, heldElsewhere } from '@the-aios/core/nameHolder';
 import { spawnModelFlag } from '../core/workerModel';
 import { quoteFor, spawnOption, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
 import { glassTerminalShell, recordedDialect, type GlassTerminalShell } from '../core/terminalShell';

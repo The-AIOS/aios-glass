@@ -45,7 +45,9 @@ test('the build job runs the third-party code with nothing to publish with', () 
   assert.match(b, /\n {4}permissions:\n {6}contents: read\n/, 'a read-only token');
   assert.doesNotMatch(b, /id-token|contents: write|environment:|secrets\./, 'no identity, no write, no secret');
   assert.match(b, /uses: actions\/checkout@v\d+\n {8}with:\n {10}persist-credentials: false\n/, 'no credential left in .git/config');
-  assert.match(b, /npm ci --ignore-scripts --prefix tools\/vsce\n {10}tools\/vsce\/node_modules\/\.bin\/vsce package --no-dependencies -o aios-glass\.vsix\n/, 'vsce from its committed lockfile');
+  /* Without --no-dependencies: the .vsix carries @the-aios/core, and check-vsix holds it to that. */
+  assert.match(b, /npm ci --ignore-scripts --prefix tools\/vsce\n {10}tools\/vsce\/node_modules\/\.bin\/vsce package -o aios-glass\.vsix\n/, 'vsce from its committed lockfile');
+  assert.match(b, /run: node scripts\/check-vsix\.mjs aios-glass\.vsix\n/, 'the .vsix is checked before its sum is taken');
   assert.doesNotMatch(b, /npx/, 'never a bare npx');
   assert.match(b, /SUM=\$\(sha256sum aios-glass\.vsix \| cut -d' ' -f1\)/);
   assert.match(b, /echo "sha256=\$SUM" >> "\$GITHUB_OUTPUT"/);

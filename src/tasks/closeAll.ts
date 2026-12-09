@@ -4,7 +4,7 @@ import { findAgentTerminal, launchPrimary } from '../rituals/runner';
 import { listOperatorSessions } from '../agents/running';
 import { primaryName } from '../home/vault';
 import { newCloseWatch, closeWatchStep, watchKey } from './closeWatch';
-import { isBlockedStatus } from '../core/attention';
+import { isBlockedStatus } from '@the-aios/core/attention';
 import { t } from '../i18n';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

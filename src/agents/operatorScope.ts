@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import { frameworkRoot } from '../home/vault';
 import { sessionScope } from '../home/config';
 import { busLogPath } from '../bus/busSent';
-import { identityNamesIn } from '../core/sessionName';
+import { identityNamesIn } from '@the-aios/core/sessionName';
 import { busNamesFrom, type SessionScope } from './sessionScope';
 import { appWorkspaceFolders, scopeRoots, sessionsUnder } from './scopeRoots';
 import { ppidTable } from './ppidTable';
