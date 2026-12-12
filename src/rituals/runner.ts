@@ -20,7 +20,7 @@ import { swallow, log } from '../log';
 import { askSessionName, identityNamesIn } from '../core/sessionName';
 import { writeHandoffFile } from '../bus/handoffDir';   // aios#231: one private folder per handed-over file
 import { addDirFlag, inheritModelFlag } from '../bus/wrapperCaps';
-import { askCmd, resumeCmd, healthHelpCmd } from '../bus/launchCmd';
+import { askCmd, resumeCmd, healthHelpCmd, sessionLine, taskTransport, type TaskTransport } from '../bus/launchCmd';
 import { latestAgentName, pickResume, staleResumeName } from '../core/resumeTarget';
 import { getSessionNotes, harvestSessionNotes } from '../agents/sessionNotes';
 import { t } from '../i18n';
@@ -198,8 +198,14 @@ async function runInSession(slash: string, style?: TermStyle): Promise<void> {
   if (!target.isNew && n) {
     try { await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: n }); afterOwnRename(target.terminal); } catch { /* command unavailable — best effort */ }
   }
-  const nameArg = n && /^[a-z0-9][a-z0-9-]*$/.test(n) ? `--name ${n} ` : '';
-  const line = `${claudeBin()} ${nameArg}${quoteFor(slash, dialect)}`;
+  /* Text this shell would split on its way to `claude` goes by file (bus/launchCmd sessionLine, aios-glass#72). */
+  let line: string;
+  try { line = sessionLine(claudeBin(), n, slash, dialect, process.platform, writeHandoffFile); }
+  catch (e) {
+    void vscode.window.showErrorMessage(`AIOS Glass: could not write the command to a private file, so nothing was started: ${(e as Error).message}`);
+    log(`run: ABORTED — the command file was not written safely (${(e as Error).message}); typing it inline is not an option`);
+    return;
+  }
   if (await nameHeld(line)) return;
   target.terminal.sendText(line);
 }
@@ -601,8 +607,13 @@ export async function launchResumeSession(name: string, sessionId: string, promp
      crash the host. Long prompts go through a file; refusing beats silently shortening. */
   const text = prompt?.trim() ?? '';
   let inline = text;
-  let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir
-  if (text && (hasControlChar(text) || text.length > 240 || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
+  let taskFile: string | undefined;   // aios#231: its dir is granted with --add-dir, unless the shell reads it (via)
+  let via: TaskTransport | undefined;
+  /* A prompt that starts with `-` goes by file too, however short: inline it is claude's prompt argument,
+     and claude parses an argument that starts with a dash as an option (`--permission-mode=…` would set
+     that mode). The read-the-file line can never start with one. A spawn needs no such rule: the wrapper
+     puts its own preamble first. */
+  if (text && (hasControlChar(text) || text.length > 240 || text.startsWith('-') || splitsAsNativeArg(text, typedShell(), process.platform))) {   // core/busPayload CONTROL_CHAR and core/spawnShell, as for a spawn
     try {
       const f = writeHandoffFile(`aios-resume-task-${name}.md`, text);   // private run file (privateRun)
       taskFile = f;
@@ -617,12 +628,17 @@ export async function launchResumeSession(name: string, sessionId: string, promp
       log(`resume '${name}': ABORTED — prompt file unwritable and truncating is not an option`);
       return;
     }
+    /* In a POSIX shell outside Windows the shell reads the file into the prompt, so the session is
+       granted no folder and Claude Code has no folder-trust question to stop a background resume on
+       (bus/launchCmd TaskTransport). What it receives first is then the prompt itself. */
+    via = taskTransport(text, process.platform, typedShell());
+    if (via === 'shell') inline = text;
   }
   /* QUOTED — the id is a filename read off disk and this string is typed into a live shell.
      core/resumeTarget already refuses an unsafe id; one guard is a policy, two is a boundary. */
   if (bus && inline) recordTyped(inline, name, 'resume', from);
-  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, typedShell()), { name, icon, color: 'terminal.ansiBlue' }, name);
-  log(`resume '${name}' → session ${sessionId.slice(0, 8)}${inline ? ' with prompt' : ''}`);
+  runNew(resumeCmd(claudeBin(), sessionId, extraArgs, inline, taskFile, typedShell(), via), { name, icon, color: 'terminal.ansiBlue' }, name);
+  log(`resume '${name}' → session ${sessionId.slice(0, 8)}${inline ? ' with prompt' : ''}${taskFile ? (via === 'shell' ? ' (via file, read by the shell)' : ' (via file)') : ''}`);
 }
 
 /**

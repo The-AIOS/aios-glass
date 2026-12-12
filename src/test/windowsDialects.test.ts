@@ -12,7 +12,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { quoteFor, splitsAsNativeArg, typedShellFor, isWslLauncher } from '../core/spawnShell';
 import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
-import { askCmd } from '../bus/launchCmd';
+import { askCmd, sessionLine } from '../bus/launchCmd';
+import { addDirArgs } from '../core/addDir';
 import { claudeDirForDocs } from '../agents/claudeDir';
 import { glassTerminalShell, pathInsertion, shellProgram, recordedDialect, DIALECT_ENV } from '../core/terminalShell';
 import { sessionTerminalEnv } from '../core/terminalEnv';
@@ -107,7 +108,7 @@ test('a Command Prompt default opens Windows PowerShell, and the line is spelled
   assert.match(runner, /if \(!target\.isNew && terminalDialect\(target\.terminal\) === undefined\) \{[\s\S]*?target = \{ terminal: newTerminal\(style\), isNew: true \};/);
   assert.match(runner, /const d = recordedDialect\(\(term\.creationOptions as vscode\.TerminalOptions\)\?\.env \?\? undefined\);\n\s*return d \?\? \(process\.platform === 'win32' \? undefined : 'posix'\);/);
   assert.match(runner, /const dialect = terminalDialect\(target\.terminal\) \?\? typedShell\(\);/);
-  assert.match(runner, /const line = `\$\{claudeBin\(\)\} \$\{nameArg\}\$\{quoteFor\(slash, dialect\)\}`;/);
+  assert.match(runner, /try \{ line = sessionLine\(claudeBin\(\), n, slash, dialect, process\.platform, writeHandoffFile\); \}/);
   assert.match(runner, /env: sessionTerminalEnv\(sh\.dialect\)/, 'newTerminal records the dialect of the shell it opens');
   assert.equal(sessionTerminalEnv('cmd')[DIALECT_ENV], 'cmd', 'through the env every session terminal starts from (aios-glass#70)');
   assert.equal(DIALECT_ENV, 'AIOS_GLASS_DIALECT');
@@ -225,6 +226,15 @@ test('LIVE Git Bash into an npm claude.cmd (Windows lane): a prompt cmd.exe woul
     const pointer = `Read ${path.join(dir, 'aios-ask-task-ask-x.md')} and follow the instructions inside.`;
     assert.equal(splitsAsNativeArg(pointer, 'posix', 'win32'), false, 'the pointer itself is typed inline');
     assert.ok(whole(pointer), 'the pointer reaches claude.cmd whole');
+    /* aios-glass#72: runInSession's line for a new session takes the same route; what it types arrives whole, and the
+       text it carries is in the file, as written. */
+    const write = (name: string, content: string) => { const f = path.join(dir, name); fs.writeFileSync(f, content); return f; };
+    const slash = '/aios:ingest 100% %AIOS_PROBE% & "x" | y';
+    const file = path.join(dir, 'aios-session-task-ingest.md');
+    const got = bind(sessionLine(bin, 'ingest', slash, 'posix', 'win32', write));
+    assert.equal(fs.readFileSync(file, 'utf8'), slash, 'the text goes into the file as written');
+    assert.deepEqual(got, [...addDirArgs(file), '--name', 'ingest', `Read ${file} and follow the instructions inside.`], 'runInSession\'s line reaches claude.cmd whole');
+    assert.ok(!fs.existsSync(ran), 'nothing ran');
     t.diagnostic(`Git Bash → claude.cmd: ${broke.length}/${risky.length} risky prompts arrived changed inline${broke.length ? `: ${broke.join(' · ')}` : ''}`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

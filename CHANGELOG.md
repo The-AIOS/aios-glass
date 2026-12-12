@@ -6,6 +6,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.21] — 2026-12-12
+
+> **Sessions started from the bus or from Glass get their text whole, with no question in the way.** A fix release, alongside the AIOS App 0.18.3 and framework v0.8.24. Open VSX updates Glass for you.
+
+### Fixed
+- **A long resume prompt sent through the bus starts its session without a trust question.** When a `resume` carried a long or multi-line prompt, Glass started Claude Code reading it from a new handoff folder, which Claude Code first asks to trust, with nobody at the terminal to answer. On macOS and Linux the shell now reads the file into the prompt, so the session gets the prompt itself and no folder is added. On Windows, and for a prompt over 100 KB, the session still reads the file, as before. The log says which way it went. Part of The-AIOS/aios-app#212 (#77).
+- **A resume prompt reaches its session as its prompt, whatever it starts with.** A prompt that starts with `-` now goes by file, however short; a dash anywhere else is typed as before (#78).
+- **Windows: text Glass types into a new session arrives whole.** When the terminal's shell would split it (in PowerShell a `"` or a trailing `\`; in Git Bash, through npm's `claude.cmd`, any of `" % & | < > ^ !`), Glass writes the text to a private file in `~/.aios/run` and the session reads it from there. Text that starts with `-` goes by file in every shell. Fixed commands such as `/aios:today` are typed exactly as before, and macOS and Linux are unchanged. If the file cannot be written safely, nothing is typed and Glass says so (The-AIOS/aios-glass#72).
+
+### Changed
+- The publish tools (`tools/ovsx`, `tools/vsce`) install minimatch 11.0.11; the packaged extension is the same, entry for entry (The-AIOS/aios-glass#79). CI downloads its build artifacts with `actions/download-artifact` 8.
+
 ## [0.5.20] — 2026-12-04
 
 > **Terminals you open from Glass start clean.** A fix release, alongside the AIOS App 0.18.2; framework v0.8.22 or later. Open VSX updates Glass for you.

@@ -57,7 +57,7 @@ test('a resume never gets --name or --model as a side effect', () => {
 
 test('the runner passes the task file to both builders, and never adds --add-dir to the spawn wrapper', () => {
   const src = fs.readFileSync('src/rituals/runner.ts', 'utf8');
-  assert.match(src, /runNew\(resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, typedShell\(\)\)/);
+  assert.match(src, /runNew\(resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, typedShell\(\), via\)/);   // via: aios-app#212, see resumeTransport.test
   assert.match(src, /runNew\(healthHelpCmd\(claudeBin\(\), file, prompt, typedShell\(\)\)/);
   assert.match(src, /taskFile = f;\s*inline = `Read \$\{f\}/, 'the resume remembers the file it pointed the prompt at');
   const spawnLine = src.slice(src.indexOf('runNew(`spawn '), src.indexOf('\n', src.indexOf('runNew(`spawn ')));

@@ -11,7 +11,7 @@ import { hasControlChar, needsPointer } from '../core/busPayload';
 test('spawn and resume move a task with a control character to a file', () => {
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
   assert.match(runner, /if \(taskText && \(hasControlChar\(taskText\) \|\| taskText\.length > 240 \|\| splitsAsNativeArg\(taskText, typedShell\(\), process\.platform\)\)\) \{/, 'spawn');
-  assert.match(runner, /if \(text && \(hasControlChar\(text\) \|\| text\.length > 240 \|\| splitsAsNativeArg\(text, typedShell\(\), process\.platform\)\)\) \{/, 'resume');
+  assert.match(runner, /if \(text && \(hasControlChar\(text\) \|\| text\.length > 240 \|\| text\.startsWith\('-'\) \|\| splitsAsNativeArg\(text, typedShell\(\), process\.platform\)\)\) \{/, 'resume (a leading dash too: resumeLeadingDash.test)');
   assert.doesNotMatch(runner, /\/\[\\r\\n\]\/\.test\(/, 'no narrower check is left');
 });
 

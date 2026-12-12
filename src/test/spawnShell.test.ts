@@ -153,7 +153,7 @@ test('wiring: every line the runner types is in the terminal\'s dialect', () => 
   assert.match(fn, /spawnOption\('advisor', typedShell\(\)\)/);
   assert.match(fn, /readRc, glassShell\(\)\.shellPath\), typedShell\(\)\);/, 'the model flag is spelled for the terminal');
   assert.match(fn, /runNew\(`spawn \$\{flag\}\$\{shellQuote\(name\)\}\$\{inlineTask \? ` \$\{shellQuote\(inlineTask\)\}` : ''\}`/);
-  assert.match(runner, /resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, typedShell\(\)\)/);
+  assert.match(runner, /resumeCmd\(claudeBin\(\), sessionId, extraArgs, inline, taskFile, typedShell\(\), via\)/);
   assert.match(runner, /healthHelpCmd\(claudeBin\(\), file, prompt, typedShell\(\)\)/);
   assert.doesNotMatch(code(runner), /'\\\\''/, 'no POSIX-only quoting left in the runner');
   const caps = read('src', 'bus', 'wrapperCaps.ts');
