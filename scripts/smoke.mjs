@@ -14,6 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -125,49 +126,59 @@ function checkDeliveryRobustness() {
 }
 
 // ── self-documenting-inbox guard ─────────────────────────────────────────────
-// Glass is the ONLY writer of ~/.aios/spawn-inbox/README.md — the component that
-// implements the dispatch is the one that documents it, so the doc can't drift from
-// the handler. If a refactor drops that write, every agent session goes back to
-// reverse-engineering the schema out of extension.ts (and mis-addressing sessions
+// Glass writes ~/.aios/spawn-inbox/README.md on every activation, with the text from
+// @the-aios/surface-core/inboxReadme (the same body the AIOS App writes), so the doc
+// cannot drift from the handler. If a refactor drops that write, every agent session goes
+// back to reverse-engineering the schema out of extension.ts (and mis-addressing sessions
 // via pgrep / tab names). This fails the run if the write disappears.
 function checkInboxSelfDoc() {
   const src = readFileSync(join(root, 'src/extension.ts'), 'utf8');
   const ok = src.includes("'README.md'") && /writeFileSync\(\s*readmePath/.test(src)
-    && src.includes('spawn-inbox — the command bus');
+    && /import\s*\{[^}]*\bbuildInboxReadme\b[^}]*\}\s*from\s*'@the-aios\/surface-core\/inboxReadme'/.test(src)
+    && /buildInboxReadme\(\s*\{\s*surface:\s*'glass'/.test(src);
   if (!ok) {
     console.error('smoke: INBOX SELF-DOC FAILED — extension.ts no longer writes ~/.aios/spawn-inbox/README.md');
-    console.error('  Glass must stay the single writer of that README (schema owner == doc owner, so it cannot drift).');
+    console.error('  from @the-aios/surface-core/inboxReadme (buildInboxReadme({ surface: \'glass\', … })).');
     console.error('  Fix: restore the README composition + writeFileSync(readmePath, …) beside the inbox mkdirSync.');
     return false;
   }
   // ── Interop with the AIOS App (the other spawn-inbox fulfiller) ──
-  // The App's shouldWrite() decides whether to defer to our doc or replace it, and it
-  // matches IDENTITY and CONTRACT independently (so trailer punctuation/layout is free
-  // to change, but these two substrings are a cross-repo contract):
+  // shouldWrite() on both sides decides whether to defer to the other's doc or replace it,
+  // and it matches IDENTITY and CONTRACT independently (so layout is free to change, but
+  // these substrings are a cross-repo contract):
   //   · /written by aios glass/i      → identity: "this doc is Glass's, defer to it"
   //   · `aios-spawn-inbox: contract N` → staleness: an older N is replaced whoever wrote it
-  // Drop the identity phrase and the App stops recognising our doc → it clobbers ours on
-  // every launch. Drop the contract substring and a future verb change leaves a stale doc
-  // treated as current. Neither failure is visible at runtime, hence a build-time guard.
-  // Check the README's OWN string literals — not the whole file. The prose comment above the
-  // trailer necessarily quotes both substrings, so a file-wide regex passes even when the real
-  // doc has lost them: a guard that cannot fail. So slice the `readme = [ … ].join()` array and
-  // strip `//` comment lines before matching. (Caught by negative-testing this very guard.)
-  const arr = src.slice(src.indexOf('const readme = ['), src.indexOf("].join('\\n')"));
-  const doc = arr.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+  // Check the text the package actually builds for Glass, not source strings: a regex over a
+  // file whose comments quote both substrings passes even when the real doc has lost them.
+  let doc;
+  let firstRunWrites;
+  try {
+    const core = createRequire(join(root, 'package.json'))('@the-aios/surface-core/inboxReadme');
+    const w = { surface: 'glass', version: '0.0.0-smoke', claudeDir: '~/.claude' };
+    doc = core.buildInboxReadme(w);
+    firstRunWrites = core.shouldWrite(undefined, doc, w) === true;
+  } catch (e) {
+    console.error('smoke: INBOX SELF-DOC FAILED — @the-aios/surface-core/inboxReadme did not load: ' + (e && e.message));
+    return false;
+  }
+  // shouldWrite reads both from the trailer, the doc's last line; the body's own "Written by"
+  // line does not count, so match the trailer alone.
+  const trailer = doc.trimEnd().split('\n').pop();
   const interop = [
-    ['identity phrase "written by AIOS Glass"', /written by aios glass/i.test(doc)],
-    ['contract substring "aios-spawn-inbox: contract N"', /aios-spawn-inbox: contract (?:\d+|\$\{INBOX_CONTRACT\})/i.test(doc)],
+    ['title "spawn-inbox — the command bus"', doc.includes('spawn-inbox — the command bus')],
+    ['identity phrase "written by AIOS Glass" in the trailer', /written by aios glass/i.test(trailer)],
+    ['contract substring "aios-spawn-inbox: contract N" in the trailer', /^<!-- aios-spawn-inbox: contract \d+ /i.test(trailer)],
+    ['a first run writes the file (shouldWrite with no README)', firstRunWrites],
   ].filter(([, present]) => !present);
   if (interop.length) {
-    console.error('smoke: INBOX INTEROP FAILED — the README lost a substring the AIOS App matches on:');
+    console.error('smoke: INBOX INTEROP FAILED — the README Glass writes lost something the AIOS App matches on:');
     for (const [what] of interop) { console.error('  · missing ' + what); }
-    console.error('  These are a cross-repo contract with aios-app/src/core/inboxReadme.ts (shouldWrite).');
+    console.error('  These are a cross-repo contract (@the-aios/surface-core/inboxReadme, shouldWrite).');
     console.error('  Layout/punctuation may change freely; these substrings may NOT — and a change on');
     console.error('  either side must be announced to the other before shipping.');
     return false;
   }
-  console.log('smoke: inbox self-doc ✓ — Glass writes the README + keeps the App-interop substrings');
+  console.log('smoke: inbox self-doc ✓ — Glass writes the shared README + keeps the App-interop substrings');
   return true;
 }
 if (!checkDeliveryRobustness()) { process.exit(1); }
