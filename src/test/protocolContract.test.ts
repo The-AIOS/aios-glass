@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
+import { buildInboxReadme } from '@the-aios/surface-core/inboxReadme';
 
 /* WHAT THIS SURFACE OWES THE BUS PROTOCOL.
  *
@@ -53,7 +54,7 @@ test('the generated inbox README does not enumerate rungs — one table, and it 
      The fix is not a longer list — a generated doc must not restate a fact it does not own.
      `aios-app`'s src/test/inboxReadme.test.ts carries the identical assertions, so either repo
      drifting fails its own suite. */
-  const src = fs.readFileSync('src/extension.ts', 'utf8');
+  const src = buildInboxReadme({ surface: 'glass', version: '0.6.0' });   // #266: the shared text Glass writes
   assert.doesNotMatch(src, /"tier":\s*\\?"mechanical\\?"\s*\|\s*\\?"judgment\\?"/,
     'a closed rung list drifts, and this file is treated as authoritative');
   assert.match(src, /resolve-tier --list/, 'it must say where the real list lives');
