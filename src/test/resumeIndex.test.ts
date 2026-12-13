@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ResumeIndex } from '../agents/resumeIndex';
+import { buildInboxReadme } from '@the-aios/surface-core/inboxReadme';
 
 const rec = (name: string, sid: string) =>
   JSON.stringify({ type: 'agent-name', agentName: name, sessionId: sid });
@@ -147,5 +148,5 @@ test('resume index: Glass resolves resume through the index, never a count of th
   assert.doesNotMatch(runner, /MAX_RESUME_SCAN|\.slice\(0, 60\)/, 'no 60-newest window anywhere');
   const ext = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'extension.ts'), 'utf8');
   assert.match(ext, /const sid = await resumeIdFor\(name, process\.env\.CLAUDE_CODE_SESSION_ID\);/);
-  assert.match(ext, /\*\*Any age\.\*\* A name is found however old its session is/, 'the inbox README says so');
+  assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /\*\*Any age\.\*\* A name is found however old its session is/, 'the inbox README says so (the shared text)');
 });

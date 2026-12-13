@@ -1,9 +1,10 @@
 import { settingsToFile } from './bus/advisorFile';
 import { sweepHandoffDirs } from './bus/handoffDir';
-import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS } from '@the-aios/surface-core/supersede';
+import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS, batchedName, batchedBody, BATCHED_SUFFIX, ARCHIVE_MODE } from '@the-aios/surface-core/supersede';
 import { sessionKey } from '@the-aios/surface-core/nameMatch';
 import { busTargetName } from './bus/busTarget';
-import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, type QueuedSend } from '@the-aios/surface-core/sendQueue';
+import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, batchFor, batchText, batchMarker, batchDelivery, batchRetires, writtenName, type QueuedSend } from '@the-aios/surface-core/sendQueue';
+import { buildInboxReadme, shouldWrite as shouldWriteReadme } from '@the-aios/surface-core/inboxReadme';
 import { cleanFrom } from '@the-aios/surface-core/contract4';
 import { normalizeVerb as normalizeVerbQ } from '@the-aios/surface-core/busVerbs';
 import { contract4Fields, contract4LaunchArgs, advisorModelFor } from '@the-aios/surface-core/contract4';
@@ -884,182 +885,15 @@ export function activate(context: vscode.ExtensionContext): void {
     /* Claude Code's folder as it is on THIS machine: CLAUDE_CONFIG_DIR moves the registry and the
        transcripts, and an agent following ~/.claude would read the wrong ones (aios-glass#62). */
     const cc = claudeDirForDocs();
-    const readme = [
-      '# The AIOS spawn-inbox — the command bus',
-      '',
-      `_Written by AIOS Glass v${context.extension?.packageJSON?.version ?? '?'} on activation. **Do not edit** — it is rewritten to match the handler actually running._`,
-      '',
-      'Drop a `*.json` file in this directory and **a trusted AIOS surface** fulfils it **natively** — Glass, inside the IDE, uses `vscode.createTerminal` / `sendText`; the **AIOS App**, when that is what is running, opens a real session pane. **The verbs below are identical either way** — never learn a surface-specific dialect. No synthetic keystrokes, no permission gate. The file is **consumed (deleted)** on pickup.',
-      '',
-      "Why this exists: Claude's auto-mode classifier gates agent-invoked `spawn`/`spawn-kill` (they read as \"launch/kill an autonomous agent\"), and an agent cannot author its own autonomy grant. So an agent *requests*, and a surface the human already trusts acts. **Request, don't spawn.**",
-      '',
-      '## Four verbs',
-      '',
-      '**spawn** (the default — no `action` key) — launch a named session:',
-      '',
-      '    { "name": "designer", "task": "design the hero", "tier": "fast" }',
-      '',
-      '- `task` — optional first prompt. `"model": "<id>"` **or** `"tier": "<rung>"` — optional, routes the worker by cognitive load.',
-      "- **The rung names are not listed here on purpose.** This file used to name a closed set of two, went stale when the ladder grew, and then contradicted the handler beside it — while `CLAUDE.md` points sessions at this file as the protocol's authority. So an agent reading the authority would have concluded the current rungs were invalid. Ask the one table instead: **`~/aios/hooks/pipeline/resolve-tier --list`** prints every rung and what it resolves to, and `MODEL-ROUTING.md` says what each is *for*. An unknown rung is refused with a dead letter that lists the valid ones, so a guess is safe — it fails loudly rather than falling back.",
-      '- A name that is already live is *revealed*, never duplicated.',
-      '',
-      '**send** — deliver a prompt into a LIVE session:',
-      '',
-      '    { "action": "send", "name": "designer", "prompt": "ship it" }',
-      '',
-      "**kill** — close that session's terminal (shell + claude + respawn loop):",
-      '',
-      '    { "action": "kill", "name": "designer" }',
-      '',
-      '**Contract 4 — optional fields** (verbs unchanged; a contract-3 request behaves exactly as before):',
-      '',
-      '- `from` (send, resume) — the registry name of the session that wrote the request. A claim, never an identity: it is recorded with the delivery so the receiver can see who sent it, and an unusable value is ignored.',
-      '- `effort` (spawn, resume) — `low` · `medium` · `high` · `xhigh` · `max` → `claude --effort <value>`. Any other value is dead-lettered naming the field.',
-      "- `advisor` (spawn, resume) \u2014 a rung (`frontier` Fable 5.1 \u00b7 `judgment` Opus 5.5 \u00b7 `scale` Sonnet 5.5 \u00b7 `fast` Haiku 5.5) or a model id. Passed as a settings file; the advisor must be at least as capable as the worker's model or Claude silently does not use it.",
-      '- `cwd` (spawn, resume) — **App only**: the directory the session opens in. **Glass dead-letters a request carrying `cwd`**, naming the field, rather than opening the session in the framework root, unless the App is running, in which case Glass hands it to the App. A resume to a session that is already running is delivered (the field cannot change a running session). A sender that needs `cwd` should pin `"surface": "app"` alongside it.',
-      '- `group` (spawn, resume) — **App only**: the tab group the session joins, by name, e.g. `"group": "Release"`; the App creates the group when none has that name. Advisory, never refused: Glass has no tab groups, so it hands a request carrying `group` to the App when the App is running, and otherwise starts the session without a group and logs it. Needs AIOS App 0.15.0 / Glass 0.5.16.',
-      '- `addDirs` (spawn, resume) — **App only**: extra folders the session may work in, one `--add-dir` each (the bus form of `spawn --add-dir`: start in the AIOS folder, reach a repo). **Glass dead-letters a request carrying a non-empty `addDirs`**, naming the field, unless the App is running, in which case Glass hands it to the App; an empty list means none. A resume to a session that is already running is delivered (the folders cannot change a running session). A sender that needs it should pin `"surface": "app"`.',
-      '',
-      '      { "name": "researcher", "task": "…", "tier": "scale", "effort": "high", "advisor": "judgment" }',
-      '      { "action": "send", "name": "researcher", "from": "buddai", "prompt": "…" }',
-      '',
-      '**resume** (contract 3) — reopen a session you already had, as the SAME someone:',
-      '',
-      '    { "action": "resume", "name": "designer", "prompt": "pick up the hero work" }',
-      '',
-      '- `spawn` gives you a fresh **something**; `resume` gives you back the same **someone** — its memory of the work, the corrections it absorbed, the shape of the thing you were building. Reach for it whenever a closed session has context worth more than a clean start.',
-      `- The name is resolved from the transcripts on disk (\`${cc}/projects/*/*.jsonl\`), not the live session registry — the registry only holds RUNNING sessions, and a closed one is the only kind this verb is for. A session that renamed itself resolves by its **latest** name.`,
-      '- **Already running?** It is revealed and your `prompt` is delivered into it, exactly as `send` would. Resuming a live session would give one identity two processes.',
-      '- **Any age.** A name is found however old its session is: an index of every transcript, not a count of the newest ones. If a session was renamed, its latest name is the one that counts. An OLD name is refused with a dead letter that names the current one; it is never reopened under the old name (its terminal and tab would disagree, and messages to either would be lost).',
-      '- **Nothing to resume?** A dead letter naming the session — never a silent spawn. Add `"fallback": "spawn"` to opt into starting a fresh one instead:',
-      '',
-      '      { "action": "resume", "name": "designer", "prompt": "…", "fallback": "spawn" }',
-      '',
-      '- No `--name` and no `--model` are passed: a resumed session keeps the identity and the model it already had.',
-      '',
-      '### An absent action is spawn; an unrecognised one is refused',
-      '',
-      'Omit `action` entirely and you get a spawn — contract-1 `{ name, task }` requests still work untouched. But an action that is *written* and not one of the four above is **dead-lettered naming what you wrote**, never quietly run as a spawn. Contract 2 did degrade it; since `resume` arrived the two outcomes differ, so a typo\'d `"resmue"` would have handed back a brand-new session in place of the one you asked to reopen.',
-      '',
-      'The filename is arbitrary (must end in `.json`) — use a distinct one so concurrent requests never collide.',
-      '',
-      '## Addressing a specific surface (contract 2)',
-      '',
-      'More than one surface can fulfil these requests (Glass in the IDE, the AIOS App standalone) and they **race** — whichever watcher fires first wins. Add `"surface"` when it matters which one acts:',
-      '',
-      '    { "action": "send", "name": "designer", "prompt": "ship it", "surface": "glass" }',
-      '',
-      '- `"surface": "glass" | "app"` — only that surface may fulfil it. **Omit it** and any surface may (the contract-1 behaviour, still the default).',
-      "- A surface that isn't the addressee leaves the file completely alone — the addressee may just be starting up.",
-      '- Nothing rots: if the addressee never takes it, **any** surface retires it to `.undelivered` after ~10 min. Fulfilment is targeted; retirement is shared.',
-      '',
-      '**How a request is owned.** On pickup a surface *claims* the file by renaming it to `<name>.json.holding` and stamping `_claim` (`surface`, `pid`, `at`) inside it. The rename is atomic, so exactly one claimant wins and the loser backs off — no locks, no shared state. A claim is only adopted by another process when its holder is **dead** or the hold has gone **stale**, so a live wait is never stolen and a message is never delivered twice. If the claimant finds the session live but its terminal in another window, it **hands the request back** (bounded, `_releases`) instead of condemning a message a sibling window could deliver.',
-      '',
-      '## Protocol invariants — every fulfiller must agree (contract 2)',
-      '',
-      "These are **contract, not tuning.** They decide *cross-process* behaviour, so a fulfiller that picks its own values reintroduces the bugs the contract removes — measured: one surface holding at 45 min against another at 15 opened a 30-minute window where each side's ownership belief was correct and **both delivered the same message**.",
-      '',
-      '**Timings** — change only in lockstep across every fulfiller, and update this file:',
-      '',
-      '    QUEUE_CEILING_MS 24 h   how long a send waits for a LIVE busy target to reach its next idle',
-      '    HOLD_STALE_MS  24 h 45m a .holding older than this may be adopted even if its claimer lives (> QUEUE_CEILING_MS + MAX_HOLD_MS)',
-      '    MAX_HOLD_MS    30 min   after the FIRST type: how long to watch for it to verify',
-      '    RETIRE_TTL_MS  10 min   when any surface may retire a request addressed to an absent one',
-      '    MAX_RELEASES   2        sibling-window handoffs before declaring it undeliverable',
-      '    MAX_DELIVERY_ATTEMPTS 3 times the SAME text may be typed — 1 for a slash command (below)',
-      '',
-      "**A slash command is typed ONCE, never re-typed.** Retry only pays when a verification miss is EVIDENCE of a failed send, and for a command the CLI handles client-side it is not: measured 2026-08-14, `/help` was delivered (the operator watched the menu appear) while the transcript recorded **zero** user turns containing the marker, so verification failed for a delivery that had plainly succeeded and the command was typed **three times**. The class is not uniform — `/config` *does* write a `<command-name>` record, `/help` does not, and nothing outside the CLI can tell which — so the rule is per-shape: any prompt matching `/^\\s*\\/[^\\s\\/]/` gets one attempt and is then WAITED on for the full hold budget. Waiting still catches a command that verifies late; re-typing catches neither and shows the operator a duplicate. Consequence accepted deliberately: a plain-text prompt that begins with `/` (a file path) also gets one attempt, so if it were dropped it dead-letters loudly instead of retrying — the safe direction.",
-      '',
-      '**A busy session is waited on, in order.** A `send` is never typed into a busy session; it waits for the next idle, however long (up to 24 h), and is typed with its age — `[queued 47 min ago by <from>]` — when it waited over 2 min (never on a slash command). Several sends to one session go oldest first, and a newer send from the same `from` replaces an older one still waiting. The replaced one is not deleted: it is moved to `_archive/<name>.json.superseded`, naming what replaced it (kept 7 days).',
-      '',
-      "**Spawn where you already live.** An unaddressed request goes to whichever surface wins the race, so `spawn` could open your worker in the *other* product — measured 2026-08-14: a request written from an IDE session was fulfilled by the App, and the session appeared in a pane instead of the IDE terminal the requester meant. For `send`/`kill` a mis-race self-corrects (the wrong surface hands it back), but a spawned session lands where it lands.",
-      '',
-      "You cannot be identified by process name — Glass runs inside whatever IDE you use — so each surface announces its pid at `~/.aios/surfaces/<surface>.json`. Walk your own ancestry, compare pids, and set `surface` to what you find:",
-      '',
-      '    python3 - <<\'PY\'',
-      '    import json, os, glob, subprocess',
-      '    def parent(pid):',
-      '        r = subprocess.run(["ps","-o","ppid=","-p",str(pid)], capture_output=True, text=True)',
-      '        return int(r.stdout) if r.stdout.strip() else 0',
-      '    live = {}',
-      '    for f in glob.glob(os.path.expanduser("~/.aios/surfaces/*.json")):',
-      '        try:',
-      '            d = json.load(open(f))',
-      '            os.kill(d["pid"], 0)          # announced but dead => not running',
-      '            live[d["pid"]] = d["surface"]',
-      '        except Exception:',
-      '            pass',
-      '    p = os.getpid()',
-      '    while p and p != 1:',
-      '        if p in live:',
-      '            print(live[p]); break',
-      '        p = parent(p)',
-      '    PY',
-      '',
-      "No match is a legitimate answer, not an error: a session started by the `spawn` wrapper in a plain terminal belongs to neither surface. Omit `surface` in that case and let them race, which is the old behaviour and still correct.",
-      '',
-      "**Deliverability is an allowlist.** Deliver only on a status measured to accept one — currently `idle` and `shell` (a session running a Bash command *does* accept a prompt and answers after) — and **hold on anything else, including statuses nobody has characterised yet**. \"Not busy\" is not the same as \"deliverable\": the failure is asymmetric, since a wrong *deliverable* guess costs a real message while a wrong *hold* guess costs only latency. Unknown statuses are logged by name so they can be measured and promoted here rather than guessed at forever.",
-      '',
-      "**Verification is a BASELINE COUNT, never a substring check.** Count the target's transcript records that are *user turns* containing your marker, **before** delivering; delivery is verified only when that count **increases**. Two measured reasons: one delivery can produce several substring hits (assistants quote the marker back — 5 hits for 1 delivery), and on a sibling handoff or an adopted hold the marker is *already* present from the earlier attempt, so a presence check \"verifies\" a delivery it never observed. If the count rises by **more than one**, say so loudly — a double delivery is the worst outcome here, because it produces wrong output rather than missing output. **Count only records at or after your CLAIM.** An unbounded count is unsound whenever the marker is not unique to your delivery, and for a slash command it never is: `safeNeedle('/config')` is `'/config'`, because the command is shorter than the 24-character run the matcher looks for. Measured across twelve transcripts, 7 of 10 slash-command sends had a marker also present in other user records — invocations forty minutes and five hours apart. Both surfaces also fail *soft* on a transcript read error (baseline 0), so history could read as a fresh arrival: the bus would conclude its send landed, delete the request, and tell nobody. Bounding to the claim shrinks the window from the whole transcript to your own hold. Records without a parseable timestamp are NOT counted — the same asymmetry as the allowlist, since counting one risks a silent loss while skipping it risks only a retry.",
-      '',
-      "**Length: above 1024 bytes a `prompt` is delivered as a POINTER, never as text.** Measured, because this was assumed once and the assumption was wrong: a ~2.6KB send arrived **cut at byte 2043**, mid-sentence, with no error anywhere — and the dropped tail carried a *\"do NOT push\"* instruction. The ceiling is not one number: the App's pty is **1024** in canonical mode (MAX_CANON) and **unbounded** in raw mode (intact at 200 KB), while Glass's `sendText` limit lives inside the VS Code extension host and is not measurable from the other surface at all. So the contract does **not** promise a maximum length — a number here would be one dependency upgrade from being wrong while still looking right. Instead: over the threshold, the fulfiller writes the prompt to `~/.aios/bus-payloads/` and types a one-line pointer that names the file, says the file *is* the message, and says not to act on the pointer alone. **1024 is the threshold because it is the one ceiling actually measured and reproduced** — it selects the mechanism, it is not a promise about what survives.",
-      '',
-      "**A fulfiller never delivers a partial prompt.** Hold, or fail loudly with a reason — never truncate and report success. A shortened instruction is worse than an undelivered one, because it *looks* delivered: the incident above was caught only because the cut happened to land mid-phrase. If the payload file cannot be written, the send is refused and said out loud.",
-      '',
-      '**Payload files age out** after 24 h, and are written owner-only — they hold arbitrary prompt text.',
-      '',
-      '**Failure writes its reason into the file**, not only to a log: an abandoned request carries `_undelivered` (`reason`, `at`, `surface`) alongside its `_claim`, so reading the directory tells the whole story.',      '',
-      '## Addressing — who is live, and what is their real name',
-      '',
-      'The session registry is the **only** truth. One file per pid:',
-      '',
-      `    ls ${cc}/sessions/*.json    # each: { "name", "pid", "status", "sessionId", "cwd" }`,
-      '',
-      'Do **not** use `pgrep`, and do **not** trust a terminal tab title: a **resumed** session keeps whatever its tab was called, so matching by process or tab name silently fails and the session looks dead when it is not. Glass resolves the target by **pid → process ancestry**.',
-      '',
-      '## Replying to whoever requested you',
-      '',
-      "A spawned worker messages its coordinator back the same way — `send` to the coordinator's registry name. The reply arrives in that terminal as a new prompt. This works for long-lived and resumed coordinators (exactly what the pid-ancestry resolution exists for), so agents hold real multi-turn conversations.",
-      '',
-      '## Gotchas (each one cost a real bug)',
-      '',
-      '- Keep `prompt` on **one line** — multi-line text is typed into a terminal as multiple Enters.',
-      `- The file disappearing means the surface **picked it up**, not that the work succeeded. To verify what a session actually did, read its transcript: \`${cc}/projects/*/<sessionId>.jsonl\` (\`sessionId\` comes from its registry file).`,
-      "- **`send` to a BUSY session is not instant, by necessity — and your request file IS the queue.** Delivering into a session that is mid-turn *drops the text* (it never reaches the input and is never queued), so Glass reads the target's `status` first and **waits**. While it waits, your request is not deleted — it's renamed to `<name>.json.holding`, so a message survives an IDE reload instead of evaporating, and it is removed only once delivery is **verified** as a real turn in the target's transcript. Watch the *AIOS Glass* output channel: `delivered + VERIFIED ✓`, or `NOT DELIVERED`/`NOT VERIFIED` — in which case the request is left as `<name>.json.undelivered` for you to inspect or re-drop. Glass will **never** deliver into a busy session as a last resort: that is a guaranteed silent loss, not a best effort. Building another fulfiller? Copy this shape — status-gate, keep the file until verified, never force-deliver.",
-      '- **Glass-specific:** `send` / `kill` reach terminals in the Glass window that consumed the request; with several IDE windows open, whichever wins the race acts. (Co-installed with the App, whichever surface picks the file up is the one that acts — the App defers this doc to Glass, but not the requests.)',
-      '- For `send` / `kill`, `name` must match a **live** registry name. Malformed or name-less requests are ignored (logged to the *AIOS Glass* output channel).',
-      '',
-      '## More',
-      '',
-      '- The contract every session loads: `CLAUDE.md` → **Spawning Sessions**.',
-      '- Subagent vs workflow vs spawn, and which model to route: the **`orchestration-ladder`** skill.',
-      '',
-      // Machine-readable trailer, symmetric with the App's. Two surfaces write this file, so each
-      // must recognise the other's doc AND tell a current contract from a stale one.
-      //
-      // CROSS-REPO CONTRACT (aios-app/src/core/inboxReadme.ts → shouldWrite). The App matches
-      // IDENTITY and CONTRACT *independently*, not as one trailer pattern, so the separator and
-      // layout below are free to change — but these two substrings are NOT:
-      //   · `written by AIOS Glass`        (case-insensitive) → identity: the App defers to our doc
-      //   · `aios-spawn-inbox: contract N`                    → staleness: an older N is replaced
-      //                                                          whoever wrote it
-      // Remove the identity phrase and the App stops recognising this doc and clobbers it every
-      // launch; remove the contract substring and a future verb change leaves a stale doc treated
-      // as current. Both failures are invisible at runtime → smoke.mjs guards them at build time.
-      // A change to what EITHER side matches on must be announced to the other before shipping.
-      // Contract 1 is in lockstep with the App's INBOX_CONTRACT; a verb/field change bumps both in
-      // the same push. (The App deliberately still defers to a pre-0.4.5 *unstamped* Glass doc:
-      // treating unstamped as stale would flicker launch-for-launch against our rewrite-on-diff.)
-      `<!-- aios-spawn-inbox: contract ${INBOX_CONTRACT} · written by AIOS Glass v${context.extension?.packageJSON?.version ?? '?'} -->`,
-      '',
-    ].join('\n');
+    /* #266: the shared text (@the-aios/surface-core/inboxReadme), the same body the App writes, with
+       this machine's Claude Code folder in its paths. Which surface writes is decided by the shared
+       rule too: by contract and text revision, so the two never trade the file. */
+    const version = String(context.extension?.packageJSON?.version ?? '?');
+    const readme = buildInboxReadme({ surface: 'glass', version, claudeDir: cc });
     const readmePath = path.join(spawnInboxDir, 'README.md');
     let existing: string | undefined;
     try { existing = fs.readFileSync(readmePath, 'utf8'); } catch { /* first run */ }
-    // Glass owns this doc when both surfaces are installed (the App defers to it), but it
-    // must never DOWNGRADE a doc declaring a HIGHER contract — a newer fulfiller's
-    // instructions are the accurate ones.
-    if (shouldWriteDoc(existing, INBOX_CONTRACT, readme)) { fs.writeFileSync(readmePath, readme, 'utf8'); }
+    if (shouldWriteReadme(existing, readme, { surface: 'glass', version, claudeDir: cc })) { fs.writeFileSync(readmePath, readme, 'utf8'); }
   } catch { /* non-fatal — the bus works without its docs */ }
   // ── `send` delivery, made honest (2026-07-25) ──────────────────────────────
   // Observed in the wild: a `send` into a session that was BUSY vanished completely —
@@ -1108,7 +942,13 @@ export function activate(context: vscode.ExtensionContext): void {
         /* A hold whose holder is DEAD is not in line (review should-fix 8): it would block its
            target until someone adopts it. The periodic sweep below adopts and delivers it. */
         if (claim && !pidAlive(claim.pid)) continue;
-        out.push({ key: n, target: sessionKey(b.name), from: cleanFrom(b.from), queuedAt: queuedAtOf(b, claim ? claim.at : fs.statSync(path.join(spawnInboxDir, n)).mtimeMs) });
+        out.push({
+          key: n, target: sessionKey(b.name), from: cleanFrom(b.from), queuedAt: queuedAtOf(b, claim ? claim.at : fs.statSync(path.join(spawnInboxDir, n)).mtimeMs),
+          /* #266: only a send naming the file it replaces retires it (the shared queue checks the sender). */
+          replaces: normalizeVerbQ(b.action) === 'send' && typeof b.replaces === 'string' ? b.replaces : undefined,
+          batchable: normalizeVerbQ(b.action) === 'send' && typeof b.prompt === 'string' && !!b.prompt && !/^\s*\//.test(b.prompt),
+          bytes: typeof b.prompt === 'string' ? Buffer.byteLength(b.prompt, 'utf8') : 0,
+        });
       } catch { /* mid-write or gone */ }
     }
     return out;
@@ -1145,10 +985,21 @@ export function activate(context: vscode.ExtensionContext): void {
     let text = deliverText.text;
     let firstTypedAt = 0;
     let stampDropLogged = false;   // said once per send, not on every pass of a hold
+    let batchTaken = false; let batchText_ = '';   // #266: the batch is taken once, before the first type
+    let replaceRefusalLogged = false;   // #266: said once per send
     const MAX_HOLD_MS = TIMINGS.MAX_HOLD_MS;   // protocol value — verification budget AFTER the first type
     const myKey = heldPath ? path.basename(heldPath) : '';
     let myQueuedAt = started;
-    try { if (heldPath) { const b = JSON.parse(fs.readFileSync(heldPath, 'utf8')); const c = parseClaimQ(b._claim); myQueuedAt = queuedAtOf(b, c ? c.at : started); } } catch { /* keep started */ }
+    let myReplaces: string | undefined; let myBatchable = false;   // #266, read from the request itself
+    try {
+      if (heldPath) {
+        const b = JSON.parse(fs.readFileSync(heldPath, 'utf8')); const c = parseClaimQ(b._claim); myQueuedAt = queuedAtOf(b, c ? c.at : started);
+        const isSend = normalizeVerbQ(b.action) === 'send';
+        myReplaces = isSend && typeof b.replaces === 'string' && /^[^/\\]{1,200}\.json$/.test(b.replaces) ? b.replaces : undefined;
+        myBatchable = isSend && !/^\s*\//.test(prompt);
+      }
+    } catch { /* keep started */ }
+    const me = (): QueuedSend => ({ key: myKey, target: sessionKey(name), from: sendFrom, queuedAt: myQueuedAt, replaces: myReplaces, batchable: myBatchable, bytes: Buffer.byteLength(prompt, 'utf8') });
     let announced = false;
     /* THE BASELINE IS CAPTURED ONCE, OUTSIDE THIS LOOP — ported from the App 2026-08-14.
        It used to be re-read at the top of every iteration, which made it useless for the one
@@ -1192,7 +1043,7 @@ export function activate(context: vscode.ExtensionContext): void {
       /* One at a time, oldest first, and a newer message from the same sender replaces
          an older one still waiting. Only before the first type: once typed, it is in flight. */
       if (!firstTypedAt && myKey) {
-        const turn = queueTurn({ key: myKey, target: sessionKey(name), from: sendFrom, queuedAt: myQueuedAt }, heldSends());
+        const turn = queueTurn(me(), heldSends());
         if (turn.do === 'superseded') {
           lastSupersededBy = turn.by;
           log(`spawn-inbox: send → '${name}' SUPERSEDED by a newer message from '${sendFrom}' (${turn.by}) — not delivering the older one`);
@@ -1206,10 +1057,13 @@ export function activate(context: vscode.ExtensionContext): void {
         /* Going out: retire every older message this one replaces NOW, rather than trusting each of
            them to notice later (0.11.0 test 6.4 — the older one checked after this was delivered and
            removed, found nothing newer, and went out too). */
-        for (const old of supersedes({ key: myKey, target: sessionKey(name), from: sendFrom, queuedAt: myQueuedAt }, heldSends())) {
+        const replaced = supersedes(me(), heldSends());
+        for (const old of replaced) {
           archiveSuperseded(path.join(spawnInboxDir, old.key), myKey);
           log(`spawn-inbox: retired ${old.key} — superseded by ${myKey}`);
         }
+        /* #266: a replace that names nothing it may replace (missing, another sender's, another target) replaces nothing. */
+        if (myReplaces && !replaced.length && !replaceRefusalLogged) { replaceRefusalLogged = true; log(`spawn-inbox: send → '${name}' names '${myReplaces}' to replace, but no held send to '${name}' from '${sendFrom ?? '?'}' has that name: nothing is replaced, and this one is delivered as written`); }
       }
       /* A hold that vanished before its first type was retired by a newer message (above, on either
          surface) — it must not be delivered. */
@@ -1233,13 +1087,43 @@ export function activate(context: vscode.ExtensionContext): void {
         return 'undeliverable';
       }
       if (!firstTypedAt) {
-        /* The inline-or-pointer decision was made once (spillIfLong). A stamp that would push an
-           inline message past the limit is left off (and said): sendToSession would otherwise
-           re-spill it, typing a pointer while the needle looks for the long text. */
-        const stamped = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
-        const over = needsPointer(stamped) && !needsPointer(deliverText.text);
-        if (over && !stampDropLogged) { stampDropLogged = true; log(`spawn-inbox: send → '${name}' delivered without its queue-age stamp, which would take it past the inline limit`); }
-        text = over ? deliverText.text : stamped;
+        /* #266, nothing lost: the newer messages from this sender still waiting go out WITH this one,
+           as one prompt, oldest first, each with its own queue line. Each is first recorded in this
+           request's own file (`_batch`), so a dead letter for it carries every part, then archived as
+           `.batched`. A batch is spilled to a payload file like any long prompt. Taken once, here. */
+        let batch: { key: string; prompt: string; from?: string; queuedAt: number }[] = [];
+        if (!batchTaken && heldPath) {
+          const heldNow = heldSends();
+          const batchKeys = batchFor(me(), heldNow);
+          /* A carried part that replaces a held send never runs its own turn: retire what it replaces here, first. */
+          for (const r of batchRetires(heldNow.filter((h) => batchKeys.includes(h.key)), heldNow)) {
+            archiveSuperseded(path.join(spawnInboxDir, r.old.key), r.by);
+            log(`spawn-inbox: retired ${r.old.key} — superseded by ${r.by}, which rides with ${myKey}`);
+          }
+          batch = takeBatch(heldPath, batchKeys);
+        }
+        batchTaken = true;
+        if (batch.length) {
+          const now = Date.now();
+          const combined = batchText([{ text: prompt, waitedMs: now - myQueuedAt, from: sendFrom },
+            ...batch.map((b) => ({ text: b.prompt, waitedMs: now - b.queuedAt, from: b.from }))], batchMarker());
+          /* Several parts hold line breaks: always one payload file, whole, and one pointer line typed. */
+          if (batchDelivery(batch.length + 1, combined) !== 'payload') { lastSendReason = 'a merged message must go by payload file'; return 'undeliverable'; }
+          const spilled = spillIfLong(name, combined);
+          if (spilled.failed) { lastSendReason = `a batch of ${batch.length + 1} messages is ${byteLength(combined)} bytes and the payload file could not be written`; return 'undeliverable'; }
+          batchText_ = spilled.text;
+          log(`spawn-inbox: send → '${name}' carries ${batch.length} newer message(s) from '${sendFrom}' in one prompt: ${batch.map((b) => b.key).join(', ')}`);
+        }
+        if (batchText_) text = batchText_;
+        else {
+          /* The inline-or-pointer decision was made once (spillIfLong). A stamp that would push an
+             inline message past the limit is left off (and said): sendToSession would otherwise
+             re-spill it, typing a pointer while the needle looks for the long text. */
+          const stamped = stampAge(deliverText.text, Date.now() - myQueuedAt, sendFrom);
+          const over = needsPointer(stamped) && !needsPointer(deliverText.text);
+          if (over && !stampDropLogged) { stampDropLogged = true; log(`spawn-inbox: send → '${name}' delivered without its queue-age stamp, which would take it past the inline limit`); }
+          text = over ? deliverText.text : stamped;
+        }
       }
       const needleFor = safeNeedle(text);
       /* `started`, not the per-attempt clock: a bound that moves with each retry would reset the
@@ -1400,13 +1284,52 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   /* Review nit: a superseded message is ARCHIVED with what replaced it, never silently deleted —
      a deletion reads exactly like a delivery to the sender. Old records are pruned after a week. */
+  /**
+   * #266: take the batch `batchFor` chose. Each part is read, recorded in the carrying request's own
+   * held file under `_batch` (so its dead letter, if it gets one, holds every part), and only then moved
+   * to `_archive/<name>.json.batched`. A part that vanished or cannot be read is left out, never guessed.
+   */
+  const takeBatch = (held: string, keys: readonly string[]): { key: string; prompt: string; from?: string; queuedAt: number }[] => {
+    if (!keys.length) return [];
+    const parts: { key: string; prompt: string; from?: string; queuedAt: number; body: Record<string, unknown> }[] = [];
+    for (const key of keys) {
+      try {
+        const body = JSON.parse(fs.readFileSync(path.join(spawnInboxDir, key), 'utf8')) as Record<string, unknown>;
+        if (typeof body.prompt !== 'string' || !body.prompt) continue;
+        parts.push({ key, prompt: body.prompt, from: cleanFrom(body.from), queuedAt: queuedAtOf(body, Date.now()), body });
+      } catch { /* gone or mid-write: not taken */ }
+    }
+    if (!parts.length) return [];
+    try {
+      const mine = JSON.parse(fs.readFileSync(held, 'utf8')) as Record<string, unknown>;
+      mine._batch = parts.map((p) => ({ key: p.key, from: p.from, prompt: p.prompt, _queuedAt: p.queuedAt }));
+      fs.writeFileSync(held, JSON.stringify(mine, null, 2) + '\n');
+    } catch { return []; }   // cannot record them: deliver this one alone, and the others keep their own turn
+    const archive = path.join(spawnInboxDir, '_archive');
+    try { fs.mkdirSync(archive, { recursive: true }); } catch { /* exists */ }
+    const taken: { key: string; prompt: string; from?: string; queuedAt: number }[] = [];
+    for (const p of parts) {
+      try {
+        fs.writeFileSync(path.join(archive, batchedName(p.key)), JSON.stringify(batchedBody(p.body, path.basename(held), MY_SURFACE, Date.now()), null, 2) + '\n', { mode: ARCHIVE_MODE });
+        fs.unlinkSync(path.join(spawnInboxDir, p.key));
+        taken.push({ key: p.key, prompt: p.prompt, from: p.from, queuedAt: p.queuedAt });
+      } catch { /* still in the inbox: it keeps its own turn */ }
+    }
+    try {
+      for (const n of fs.readdirSync(archive)) {
+        if (!n.endsWith(BATCHED_SUFFIX)) continue;
+        try { if (Date.now() - fs.statSync(path.join(archive, n)).mtimeMs > SUPERSEDED_KEEP_MS) fs.unlinkSync(path.join(archive, n)); } catch { /* gone */ }
+      }
+    } catch { /* no archive */ }
+    return taken;
+  };
   const archiveSuperseded = (held: string, by?: string): void => {
     if (!fs.existsSync(held)) return;   // already retired by the message that replaced it
     try {
       const dir = path.join(spawnInboxDir, '_archive');
       fs.mkdirSync(dir, { recursive: true });
       const dest = path.join(dir, supersededName(path.basename(held)));
-      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by ?? lastSupersededBy, MY_SURFACE, Date.now()), null, 2) + '\n');
+      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by ?? lastSupersededBy, MY_SURFACE, Date.now(), writtenName(path.basename(held))), null, 2) + '\n', { mode: ARCHIVE_MODE });
       fs.unlinkSync(held);
       log(`spawn-inbox: archived ${path.basename(dest)} — superseded by ${by ?? (lastSupersededBy || 'a newer message')}`);
       for (const n of fs.readdirSync(dir)) {
