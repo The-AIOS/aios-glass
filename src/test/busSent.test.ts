@@ -39,7 +39,7 @@ test('contract 4: Glass dead-letters a contract-4 field it cannot honour, naming
 test('send queue: Glass waits for the next idle, in order, nothing lost (#266), aged — and verifies from the first type', () => {
   const ext = fs.readFileSync(path.join(ROOT, 'src', 'extension.ts'), 'utf8');
   assert.match(ext, /decideSend\(await find\(\), Date\.now\(\) - myQueuedAt, TIMINGS\.QUEUE_CEILING_MS\)/, 'the ceiling runs from the FIRST queue time');
-  assert.match(ext, /const me = \(\): QueuedSend => \(\{ key: myKey, target: sessionKey\(name\), from: sendFrom, queuedAt: myQueuedAt, replaces: myReplaces, batchable: myBatchable \}\);/);
+  assert.match(ext, /const me = \(\): QueuedSend => \(\{ key: myKey, target: sessionKey\(name\), from: sendFrom, queuedAt: myQueuedAt, replaces: myReplaces, batchable: myBatchable, bytes: Buffer\.byteLength\(prompt, .utf8.\) \}\);/);
   assert.match(ext, /const turn = queueTurn\(me\(\), heldSends\(\)\);/);
   assert.match(ext, /if \(!firstTypedAt\) \{[\s\S]{0,2000}const stamped = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);[\s\S]{0,400}text = over \? deliverText\.text : stamped;/);
   assert.match(ext, /heldMs: Date\.now\(\) - firstTypedAt,/);

@@ -8,18 +8,21 @@ import { buildInboxReadme } from '@the-aios/surface-core/inboxReadme';
 const ext = fs.readFileSync('src/extension.ts', 'utf8');
 
 test('Glass lists replaces and batchable for every held send, from the request itself', () => {
-  assert.match(ext, /replaces: normalizeVerbQ\(b\.action\) === 'send' && b\.replaces === true,/);
+  assert.match(ext, /replaces: normalizeVerbQ\(b\.action\) === 'send' && typeof b\.replaces === 'string' \? b\.replaces : undefined,/);
+  assert.match(ext, /bytes: typeof b\.prompt === 'string' \? Buffer\.byteLength\(b\.prompt, 'utf8'\) : 0,/);
   assert.match(ext, /batchable: normalizeVerbQ\(b\.action\) === 'send' && typeof b\.prompt === 'string' && !!b\.prompt && !\/\^\\s\*\\\/\/\.test\(b\.prompt\),/);
-  assert.match(ext, /myReplaces = isSend && b\.replaces === true;/);
+  assert.match(ext, /myReplaces = isSend && typeof b\.replaces === 'string' && [^\n]*\? b\.replaces : undefined;/, 'a file name ending .json, from the request itself');
+  assert.match(ext, /if \(myReplaces && !replaced\.length && !replaceRefusalLogged\)/, 'a replace that names nothing it may replace is said, once');
   assert.match(ext, /const turn = queueTurn\(me\(\), heldSends\(\)\);/);
-  assert.match(ext, /for \(const old of supersedes\(me\(\), heldSends\(\)\)\) \{/, 'only an explicit replace retires older messages (the shared supersedes decides)');
+  assert.match(ext, /const replaced = supersedes\(me\(\), heldSends\(\)\);\s*for \(const old of replaced\) \{/, 'only a send naming the file retires it (the shared supersedes decides)');
 });
 
 test('the batch is taken once, before the first type, recorded in the carrier, then archived, and its text is what is typed', () => {
   const go = ext.indexOf('const batch = !batchTaken && heldPath ? takeBatch(heldPath, batchFor(me(), heldSends())) : [];');
   const typed = ext.indexOf('const needleFor = safeNeedle(text);', go);
   assert.ok(go > 0 && typed > go, 'taken before the needle is taken and before anything is typed');
-  assert.match(ext.slice(go, typed), /const combined = batchText\(\[\{ text: prompt, waitedMs: now - myQueuedAt, from: sendFrom \},/);
+  assert.match(ext.slice(go, typed), /const combined = batchText\(\[\{ text: prompt, waitedMs: now - myQueuedAt, from: sendFrom \},[\s\S]*?\], batchMarker\(\)\);/, 'framed with a marker for this merge');
+  assert.match(ext.slice(go, typed), /if \(batchDelivery\(batch\.length \+ 1, combined\) !== 'payload'\)/, 'a merge goes by payload file');
   assert.match(ext.slice(go, typed), /const spilled = spillIfLong\(name, combined\);/, 'a long batch is spilled like any long prompt');
   assert.match(ext.slice(go, typed), /if \(batchText_\) text = batchText_;/, 'verification looks for the batch as typed');
   const take = ext.slice(ext.indexOf('const takeBatch = ('), ext.indexOf('const archiveSuperseded = ('));
@@ -28,6 +31,11 @@ test('the batch is taken once, before the first type, recorded in the carrier, t
   const unlink = take.indexOf('fs.unlinkSync(path.join(spawnInboxDir, p.key));');
   assert.ok(rec > 0 && arch > rec && unlink > arch, 'recorded in the carrier first, archived next, removed last');
   assert.match(take, /\} catch \{ return \[\]; \}   \/\/ cannot record them/);
+});
+
+test('both archives are written owner-only, and a replaced one names itself', () => {
+  assert.match(ext, /supersededBody\(readJson\(held\) \?\? \{\}, by \?\? lastSupersededBy, MY_SURFACE, Date\.now\(\), writtenName\(path\.basename\(held\)\)\), null, 2\) \+ '\\n', \{ mode: ARCHIVE_MODE \}\);/);
+  assert.match(ext, /batchedBody\(p\.body, path\.basename\(held\), MY_SURFACE, Date\.now\(\)\), null, 2\) \+ '\\n', \{ mode: ARCHIVE_MODE \}\);/);
 });
 
 test('Glass writes the shared inbox README, decided by the shared rule', () => {

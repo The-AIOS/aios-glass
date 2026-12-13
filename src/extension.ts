@@ -1,9 +1,9 @@
 import { settingsToFile } from './bus/advisorFile';
 import { sweepHandoffDirs } from './bus/handoffDir';
-import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS, batchedName, batchedBody, BATCHED_SUFFIX } from '@the-aios/surface-core/supersede';
+import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS, batchedName, batchedBody, BATCHED_SUFFIX, ARCHIVE_MODE } from '@the-aios/surface-core/supersede';
 import { sessionKey } from '@the-aios/surface-core/nameMatch';
 import { busTargetName } from './bus/busTarget';
-import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, batchFor, batchText, type QueuedSend } from '@the-aios/surface-core/sendQueue';
+import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, batchFor, batchText, batchMarker, batchDelivery, writtenName, type QueuedSend } from '@the-aios/surface-core/sendQueue';
 import { buildInboxReadme, shouldWrite as shouldWriteReadme } from '@the-aios/surface-core/inboxReadme';
 import { cleanFrom } from '@the-aios/surface-core/contract4';
 import { normalizeVerb as normalizeVerbQ } from '@the-aios/surface-core/busVerbs';
@@ -944,8 +944,10 @@ export function activate(context: vscode.ExtensionContext): void {
         if (claim && !pidAlive(claim.pid)) continue;
         out.push({
           key: n, target: sessionKey(b.name), from: cleanFrom(b.from), queuedAt: queuedAtOf(b, claim ? claim.at : fs.statSync(path.join(spawnInboxDir, n)).mtimeMs),
-          replaces: normalizeVerbQ(b.action) === 'send' && b.replaces === true,   // #266: only an explicit replace retires an older message
+          /* #266: only a send naming the file it replaces retires it (the shared queue checks the sender). */
+          replaces: normalizeVerbQ(b.action) === 'send' && typeof b.replaces === 'string' ? b.replaces : undefined,
           batchable: normalizeVerbQ(b.action) === 'send' && typeof b.prompt === 'string' && !!b.prompt && !/^\s*\//.test(b.prompt),
+          bytes: typeof b.prompt === 'string' ? Buffer.byteLength(b.prompt, 'utf8') : 0,
         });
       } catch { /* mid-write or gone */ }
     }
@@ -984,19 +986,20 @@ export function activate(context: vscode.ExtensionContext): void {
     let firstTypedAt = 0;
     let stampDropLogged = false;   // said once per send, not on every pass of a hold
     let batchTaken = false; let batchText_ = '';   // #266: the batch is taken once, before the first type
+    let replaceRefusalLogged = false;   // #266: said once per send
     const MAX_HOLD_MS = TIMINGS.MAX_HOLD_MS;   // protocol value — verification budget AFTER the first type
     const myKey = heldPath ? path.basename(heldPath) : '';
     let myQueuedAt = started;
-    let myReplaces = false; let myBatchable = false;   // #266, read from the request itself
+    let myReplaces: string | undefined; let myBatchable = false;   // #266, read from the request itself
     try {
       if (heldPath) {
         const b = JSON.parse(fs.readFileSync(heldPath, 'utf8')); const c = parseClaimQ(b._claim); myQueuedAt = queuedAtOf(b, c ? c.at : started);
         const isSend = normalizeVerbQ(b.action) === 'send';
-        myReplaces = isSend && b.replaces === true;
+        myReplaces = isSend && typeof b.replaces === 'string' && /^[^/\\]{1,200}\.json$/.test(b.replaces) ? b.replaces : undefined;
         myBatchable = isSend && !/^\s*\//.test(prompt);
       }
     } catch { /* keep started */ }
-    const me = (): QueuedSend => ({ key: myKey, target: sessionKey(name), from: sendFrom, queuedAt: myQueuedAt, replaces: myReplaces, batchable: myBatchable });
+    const me = (): QueuedSend => ({ key: myKey, target: sessionKey(name), from: sendFrom, queuedAt: myQueuedAt, replaces: myReplaces, batchable: myBatchable, bytes: Buffer.byteLength(prompt, 'utf8') });
     let announced = false;
     /* THE BASELINE IS CAPTURED ONCE, OUTSIDE THIS LOOP — ported from the App 2026-08-14.
        It used to be re-read at the top of every iteration, which made it useless for the one
@@ -1054,10 +1057,13 @@ export function activate(context: vscode.ExtensionContext): void {
         /* Going out: retire every older message this one replaces NOW, rather than trusting each of
            them to notice later (0.11.0 test 6.4 — the older one checked after this was delivered and
            removed, found nothing newer, and went out too). */
-        for (const old of supersedes(me(), heldSends())) {
+        const replaced = supersedes(me(), heldSends());
+        for (const old of replaced) {
           archiveSuperseded(path.join(spawnInboxDir, old.key), myKey);
           log(`spawn-inbox: retired ${old.key} — superseded by ${myKey}`);
         }
+        /* #266: a replace that names nothing it may replace (missing, another sender's, another target) replaces nothing. */
+        if (myReplaces && !replaced.length && !replaceRefusalLogged) { replaceRefusalLogged = true; log(`spawn-inbox: send → '${name}' names '${myReplaces}' to replace, but no held send to '${name}' from '${sendFrom ?? '?'}' has that name: nothing is replaced, and this one is delivered as written`); }
       }
       /* A hold that vanished before its first type was retired by a newer message (above, on either
          surface) — it must not be delivered. */
@@ -1090,7 +1096,9 @@ export function activate(context: vscode.ExtensionContext): void {
         if (batch.length) {
           const now = Date.now();
           const combined = batchText([{ text: prompt, waitedMs: now - myQueuedAt, from: sendFrom },
-            ...batch.map((b) => ({ text: b.prompt, waitedMs: now - b.queuedAt, from: b.from }))]);
+            ...batch.map((b) => ({ text: b.prompt, waitedMs: now - b.queuedAt, from: b.from }))], batchMarker());
+          /* Several parts hold line breaks: always one payload file, whole, and one pointer line typed. */
+          if (batchDelivery(batch.length + 1, combined) !== 'payload') { lastSendReason = 'a merged message must go by payload file'; return 'undeliverable'; }
           const spilled = spillIfLong(name, combined);
           if (spilled.failed) { lastSendReason = `a batch of ${batch.length + 1} messages is ${byteLength(combined)} bytes and the payload file could not be written`; return 'undeliverable'; }
           batchText_ = spilled.text;
@@ -1292,7 +1300,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const taken: { key: string; prompt: string; from?: string; queuedAt: number }[] = [];
     for (const p of parts) {
       try {
-        fs.writeFileSync(path.join(archive, batchedName(p.key)), JSON.stringify(batchedBody(p.body, path.basename(held), MY_SURFACE, Date.now()), null, 2) + '\n');
+        fs.writeFileSync(path.join(archive, batchedName(p.key)), JSON.stringify(batchedBody(p.body, path.basename(held), MY_SURFACE, Date.now()), null, 2) + '\n', { mode: ARCHIVE_MODE });
         fs.unlinkSync(path.join(spawnInboxDir, p.key));
         taken.push({ key: p.key, prompt: p.prompt, from: p.from, queuedAt: p.queuedAt });
       } catch { /* still in the inbox: it keeps its own turn */ }
@@ -1311,7 +1319,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const dir = path.join(spawnInboxDir, '_archive');
       fs.mkdirSync(dir, { recursive: true });
       const dest = path.join(dir, supersededName(path.basename(held)));
-      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by ?? lastSupersededBy, MY_SURFACE, Date.now()), null, 2) + '\n');
+      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by ?? lastSupersededBy, MY_SURFACE, Date.now(), writtenName(path.basename(held))), null, 2) + '\n', { mode: ARCHIVE_MODE });
       fs.unlinkSync(held);
       log(`spawn-inbox: archived ${path.basename(dest)} — superseded by ${by ?? (lastSupersededBy || 'a newer message')}`);
       for (const n of fs.readdirSync(dir)) {
