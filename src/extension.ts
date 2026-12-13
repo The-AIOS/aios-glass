@@ -54,6 +54,7 @@ import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
 import { startInboxSweep, addresseeRunning, unclaimedReason } from './bus/inboxSweep';
+import { plainTerminalEnv } from './core/terminalEnv';
 
 // The AIOS operating manual lives on the website (theme-aware reader + PDF
 // download) at the `#manual` section of the homepage — there is no standalone
@@ -223,7 +224,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('aios.reports', () => runReports()),
 
     // ── Keyboard-chord targets (⌘⌥G …) — small pickers/actions behind the leader ──
-    vscode.commands.registerCommand('aios.newTerminal', () => { vscode.window.createTerminal().show(); }),
+    vscode.commands.registerCommand('aios.newTerminal', () => { vscode.window.createTerminal({ env: plainTerminalEnv() }).show(); }),   // aios-glass#70
     vscode.commands.registerCommand('aios.minimizeCards', () => HomeViewProvider.current?.toggleCards()),
     vscode.commands.registerCommand('aios.toggleHome', () => HomeViewProvider.current?.toggleHome()),
 

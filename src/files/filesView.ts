@@ -11,6 +11,7 @@ import { effectiveLocale, webviewCatalog, t as tr } from '../i18n';
 import { stateGet, stateSet } from '../state';
 import { setFilesVisible } from './filesState';
 import { HomeViewProvider } from '../home/homePanel';
+import { plainTerminalEnv } from '../core/terminalEnv';
 import {
   SortMode, FolderSortMap, FOLDER_SORT_KEY, MASTER_SORT_KEY,
   normalizeSortMode, setFolderSort, sortEntries, resolveSort,
@@ -493,7 +494,7 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
         if (typeof msg.path !== 'string' || !this.isAllowed(msg.path)) return;
         let dir = msg.path;
         try { if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir); } catch { dir = path.dirname(dir); }
-        vscode.window.createTerminal({ cwd: dir, name: path.basename(dir) }).show();
+        vscode.window.createTerminal({ cwd: dir, name: path.basename(dir), env: plainTerminalEnv() }).show();   // aios-glass#70
         return;
       }
       case 'addFolder': {
