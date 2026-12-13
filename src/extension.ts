@@ -1,12 +1,12 @@
 import { settingsToFile } from './bus/advisorFile';
 import { sweepHandoffDirs } from './bus/handoffDir';
-import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS } from '@the-aios/core/supersede';
-import { sessionKey } from '@the-aios/core/nameMatch';
+import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS } from '@the-aios/surface-core/supersede';
+import { sessionKey } from '@the-aios/surface-core/nameMatch';
 import { busTargetName } from './bus/busTarget';
-import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, type QueuedSend } from '@the-aios/core/sendQueue';
-import { cleanFrom } from '@the-aios/core/contract4';
-import { normalizeVerb as normalizeVerbQ } from '@the-aios/core/busVerbs';
-import { contract4Fields, contract4LaunchArgs, advisorModelFor } from '@the-aios/core/contract4';
+import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, type QueuedSend } from '@the-aios/surface-core/sendQueue';
+import { cleanFrom } from '@the-aios/surface-core/contract4';
+import { normalizeVerb as normalizeVerbQ } from '@the-aios/surface-core/busVerbs';
+import { contract4Fields, contract4LaunchArgs, advisorModelFor } from '@the-aios/surface-core/contract4';
 import { recordTyped } from './bus/busSent';
 import { TranscriptSince } from './bus/transcriptSince';
 import { unsupportedFieldReason, appPreferredGroup } from './bus/unsupportedFields';
@@ -16,8 +16,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
 import { runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
-import { normalizeVerb } from '@the-aios/core/busVerbs';
-import { parsePresenceRecord, presenceVerdict, mayRetract } from '@the-aios/core/presence';
+import { normalizeVerb } from '@the-aios/surface-core/busVerbs';
+import { parsePresenceRecord, presenceVerdict, mayRetract } from '@the-aios/surface-core/presence';
 import { addSessionNote, getSessionNotes, deleteSessionNote } from './agents/sessionNotes';
 import { openDailyNote } from './home/calendar';
 import { localIso } from './home/dayOpen';
@@ -43,8 +43,8 @@ import { createAttentionBar } from './agents/attentionBar';
 import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HOLD_SUFFIX,
   INBOX_CONTRACT, claimVerdict, canAdoptHold, parseClaim, shouldReleaseForSibling, shouldWriteDoc,
   TIMINGS, countDeliveries, verifyVerdict, decideAfterVerifyMiss, isDeliverable, maxAttemptsFor,
-  triedBy, withTried, fulfillerId, processTreeRoot, type Surface } from '@the-aios/core/sendQueue';
-import { byteLength, needsPointer } from '@the-aios/core/busPayload';
+  triedBy, withTried, fulfillerId, processTreeRoot, type Surface } from '@the-aios/surface-core/sendQueue';
+import { byteLength, needsPointer } from '@the-aios/surface-core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
 import { initOperatorScope } from './agents/operatorScope';
@@ -53,10 +53,11 @@ import { frameworkRoot } from './home/vault';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
-import { decideOpen, readChecked, rememberDecided, prepareRoots, type DecidedOpen, type PreparedRoot } from '@the-aios/core/openRequest';
-import { ASSET_EXT } from '@the-aios/core/readClass';
+import { decideOpen, readChecked, rememberDecided, prepareRoots, type DecidedOpen, type PreparedRoot } from '@the-aios/surface-core/openRequest';
+import { ASSET_EXT } from '@the-aios/surface-core/readClass';
 import { SnapshotFs, SNAPSHOT_SCHEME, tabUri, snapshotTabs } from './bus/openSnapshot';
 import { startInboxSweep, addresseeRunning, unclaimedReason } from './bus/inboxSweep';
+import { plainTerminalEnv } from './core/terminalEnv';
 
 // The AIOS operating manual lives on the website (theme-aware reader + PDF
 // download) at the `#manual` section of the homepage — there is no standalone
@@ -268,7 +269,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('aios.reports', () => runReports()),
 
     // ── Keyboard-chord targets (⌘⌥G …) — small pickers/actions behind the leader ──
-    vscode.commands.registerCommand('aios.newTerminal', () => { vscode.window.createTerminal().show(); }),
+    vscode.commands.registerCommand('aios.newTerminal', () => { vscode.window.createTerminal({ env: plainTerminalEnv() }).show(); }),   // aios-glass#70
     vscode.commands.registerCommand('aios.minimizeCards', () => HomeViewProvider.current?.toggleCards()),
     vscode.commands.registerCommand('aios.toggleHome', () => HomeViewProvider.current?.toggleHome()),
 
@@ -1433,7 +1434,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   /* ── contract 5: `open` ──────────────────────────────────────────────────────────────────────
-     The decision is the shared one (@the-aios/core/openRequest, framework inbox-contract-5.md).
+     The decision is the shared one (@the-aios/surface-core/openRequest, framework inbox-contract-5.md).
      THE ROOT is the framework root only, prepared once when the bus starts: the workspace-folder
      list lives in a file any session can write, so it does not count for a session's request; a
      root that does not look like a framework turns `open` off. What the operator gets is the App's

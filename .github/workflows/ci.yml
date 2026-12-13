@@ -37,9 +37,9 @@ jobs:
       - name: Package (validate the .vsix builds)
         run: npx --yes @vscode/vsce package -o aios-glass.vsix
 
-      # Glass has one runtime dependency, @the-aios/core, and no bundler: the .vsix has to carry it,
+      # Glass has one runtime dependency, @the-aios/surface-core, and no bundler: the .vsix has to carry it,
       # and only it. Packaged without it the extension installs and fails on its first require.
-      - name: The .vsix carries @the-aios/core, and nothing else from node_modules
+      - name: The .vsix carries @the-aios/surface-core, and nothing else from node_modules
         run: node scripts/check-vsix.mjs aios-glass.vsix
 
       - name: Upload the built .vsix

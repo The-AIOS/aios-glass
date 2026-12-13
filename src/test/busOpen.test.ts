@@ -1,7 +1,7 @@
 /**
  * The spawn-inbox `open` verb (contract 5) in Glass: the wiring around the shared decision.
  *
- * The decision itself (@the-aios/core/openRequest) is tested in the shared package against the
+ * The decision itself (@the-aios/surface-core/openRequest) is tested in the shared package against the
  * framework's conformance fixture. The extension and the snapshot file system import `vscode`, so
  * these read the source and assert the seams: the verb reaches the shared decision on the framework
  * root alone, prepared once; what is shown is the bytes read from the checked file, served read only

@@ -1,4 +1,4 @@
-/** The "used" chip on a Glass session row. What counts as used is tested in @the-aios/core. */
+/** The "used" chip on a Glass session row. What counts as used is tested in @the-aios/surface-core. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

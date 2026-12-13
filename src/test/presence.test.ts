@@ -1,4 +1,4 @@
-/** Presence, the part only Glass can check: the rule itself is tested in @the-aios/core. */
+/** Presence, the part only Glass can check: the rule itself is tested in @the-aios/surface-core. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

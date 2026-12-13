@@ -1,5 +1,5 @@
-import { usageChip, type ToolUsage } from '@the-aios/core/toolUse';
-import { UsageReader } from '@the-aios/core/usageReader';
+import { usageChip, type ToolUsage } from '@the-aios/surface-core/toolUse';
+import { UsageReader } from '@the-aios/surface-core/usageReader';
 import { fsUsageIo } from './usageIo';
 import * as vscode from 'vscode';
 import { getMonthData, openDailyNote } from './calendar';
@@ -26,6 +26,7 @@ import { readCompanies, readCollabSpaces, readFrameworkStatus, checkForUpdates, 
 import { currentTerminalMode, rateLimit, nextAccount, anthropicAccounts, swapRule, showHints, showNudges, currentTheme, toggleTheme, showMemory, showWeekNumbers } from './config';
 import { getFilesVisible } from '../files/filesState';
 import { effectiveLocale, webviewCatalog } from '../i18n';
+import { plainTerminalEnv } from '../core/terminalEnv';
 
 /**
  * The AIOS Home dashboard — a branded webview VIEW that docks in a sidebar.
@@ -258,7 +259,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
         }
         return;
       case 'newTerminal':
-        vscode.window.createTerminal().show();
+        vscode.window.createTerminal({ env: plainTerminalEnv() }).show();   // aios-glass#70: not a child of the session the editor came from
         return;
       case 'focusTerminal':
       case 'closeTerminal':

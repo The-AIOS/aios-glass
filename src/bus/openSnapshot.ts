@@ -2,7 +2,7 @@
  * A file a SESSION asked Glass to show (spawn-inbox contract 5, the `open` verb), as a read-only
  * snapshot in an editor tab.
  *
- * The decision is the shared one (@the-aios/core/openRequest). What is Glass's own is how the file is
+ * The decision is the shared one (@the-aios/surface-core/openRequest). What is Glass's own is how the file is
  * shown, and the rule is the App's (decision of 27/11): a snapshot, read only, never reloaded from
  * disk, with a way for the operator to open it as their own.
  *

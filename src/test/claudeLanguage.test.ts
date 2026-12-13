@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
-import { claudeLanguageFor, claudeLanguageSuggestion, CLAUDE_LANGUAGES } from '@the-aios/core/claudeLanguage';
+import { claudeLanguageFor, claudeLanguageSuggestion, CLAUDE_LANGUAGES } from '@the-aios/surface-core/claudeLanguage';
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf8');
