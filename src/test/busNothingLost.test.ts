@@ -18,7 +18,8 @@ test('Glass lists replaces and batchable for every held send, from the request i
 });
 
 test('the batch is taken once, before the first type, recorded in the carrier, then archived, and its text is what is typed', () => {
-  const go = ext.indexOf('const batch = !batchTaken && heldPath ? takeBatch(heldPath, batchFor(me(), heldSends())) : [];');
+  const go = ext.indexOf('batch = takeBatch(heldPath, batchKeys);');
+  assert.match(ext, /for \(const r of batchRetires\(heldNow\.filter\(\(h\) => batchKeys\.includes\(h\.key\)\), heldNow\)\) \{\s*archiveSuperseded\(path\.join\(spawnInboxDir, r\.old\.key\), r\.by\);/, 'the carrier retires what a carried part replaces, before it takes the batch');
   const typed = ext.indexOf('const needleFor = safeNeedle(text);', go);
   assert.ok(go > 0 && typed > go, 'taken before the needle is taken and before anything is typed');
   assert.match(ext.slice(go, typed), /const combined = batchText\(\[\{ text: prompt, waitedMs: now - myQueuedAt, from: sendFrom \},[\s\S]*?\], batchMarker\(\)\);/, 'framed with a marker for this merge');

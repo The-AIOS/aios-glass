@@ -3,7 +3,7 @@ import { sweepHandoffDirs } from './bus/handoffDir';
 import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS, batchedName, batchedBody, BATCHED_SUFFIX, ARCHIVE_MODE } from '@the-aios/surface-core/supersede';
 import { sessionKey } from '@the-aios/surface-core/nameMatch';
 import { busTargetName } from './bus/busTarget';
-import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, batchFor, batchText, batchMarker, batchDelivery, writtenName, type QueuedSend } from '@the-aios/surface-core/sendQueue';
+import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtOf, isQueuedDelivery, supersedes, batchFor, batchText, batchMarker, batchDelivery, batchRetires, writtenName, type QueuedSend } from '@the-aios/surface-core/sendQueue';
 import { buildInboxReadme, shouldWrite as shouldWriteReadme } from '@the-aios/surface-core/inboxReadme';
 import { cleanFrom } from '@the-aios/surface-core/contract4';
 import { normalizeVerb as normalizeVerbQ } from '@the-aios/surface-core/busVerbs';
@@ -1091,7 +1091,17 @@ export function activate(context: vscode.ExtensionContext): void {
            as one prompt, oldest first, each with its own queue line. Each is first recorded in this
            request's own file (`_batch`), so a dead letter for it carries every part, then archived as
            `.batched`. A batch is spilled to a payload file like any long prompt. Taken once, here. */
-        const batch = !batchTaken && heldPath ? takeBatch(heldPath, batchFor(me(), heldSends())) : [];
+        let batch: { key: string; prompt: string; from?: string; queuedAt: number }[] = [];
+        if (!batchTaken && heldPath) {
+          const heldNow = heldSends();
+          const batchKeys = batchFor(me(), heldNow);
+          /* A carried part that replaces a held send never runs its own turn: retire what it replaces here, first. */
+          for (const r of batchRetires(heldNow.filter((h) => batchKeys.includes(h.key)), heldNow)) {
+            archiveSuperseded(path.join(spawnInboxDir, r.old.key), r.by);
+            log(`spawn-inbox: retired ${r.old.key} — superseded by ${r.by}, which rides with ${myKey}`);
+          }
+          batch = takeBatch(heldPath, batchKeys);
+        }
         batchTaken = true;
         if (batch.length) {
           const now = Date.now();

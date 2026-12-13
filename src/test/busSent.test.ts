@@ -41,7 +41,7 @@ test('send queue: Glass waits for the next idle, in order, nothing lost (#266), 
   assert.match(ext, /decideSend\(await find\(\), Date\.now\(\) - myQueuedAt, TIMINGS\.QUEUE_CEILING_MS\)/, 'the ceiling runs from the FIRST queue time');
   assert.match(ext, /const me = \(\): QueuedSend => \(\{ key: myKey, target: sessionKey\(name\), from: sendFrom, queuedAt: myQueuedAt, replaces: myReplaces, batchable: myBatchable, bytes: Buffer\.byteLength\(prompt, .utf8.\) \}\);/);
   assert.match(ext, /const turn = queueTurn\(me\(\), heldSends\(\)\);/);
-  assert.match(ext, /if \(!firstTypedAt\) \{[\s\S]{0,2000}const stamped = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);[\s\S]{0,400}text = over \? deliverText\.text : stamped;/);
+  assert.match(ext, /if \(!firstTypedAt\) \{[\s\S]{0,3500}const stamped = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);[\s\S]{0,400}text = over \? deliverText\.text : stamped;/);
   assert.match(ext, /heldMs: Date\.now\(\) - firstTypedAt,/);
   assert.match(ext, /else if \(outcome === 'superseded'\) \{ archiveSuperseded\(held\); \}/, 'a superseded message is archived with what replaced it — not dead-lettered, not silently deleted');
   assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /QUEUE_CEILING_MS 24 h/, 'the README timings say so (the shared text, #266)');
