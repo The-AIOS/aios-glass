@@ -7,7 +7,7 @@
  * `shell` is the dialect of the terminal the line is typed into (core/spawnShell): the flags are the
  * claude binary's and the same everywhere, but PowerShell quotes differently from zsh and bash.
  */
-import { addDirArgs } from '@the-aios/core/addDir';
+import { addDirArgs } from '@the-aios/surface-core/addDir';
 import { quoteFor, splitsAsNativeArg, type TypedShell } from '../core/spawnShell';
 
 const addDir = (taskFile: string | undefined, shell: TypedShell): string =>

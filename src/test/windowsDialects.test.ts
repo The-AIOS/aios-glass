@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import { quoteFor, splitsAsNativeArg, typedShellFor, isWslLauncher } from '../core/spawnShell';
 import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
 import { askCmd, sessionLine } from '../bus/launchCmd';
-import { addDirArgs } from '../core/addDir';
+import { addDirArgs } from '@the-aios/surface-core/addDir';
 import { claudeDirForDocs } from '../agents/claudeDir';
 import { glassTerminalShell, pathInsertion, shellProgram, recordedDialect, DIALECT_ENV } from '../core/terminalShell';
 import { sessionTerminalEnv } from '../core/terminalEnv';

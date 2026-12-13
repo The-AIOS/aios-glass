@@ -1,5 +1,5 @@
-import { usageChip, type ToolUsage } from '@the-aios/core/toolUse';
-import { UsageReader } from '@the-aios/core/usageReader';
+import { usageChip, type ToolUsage } from '@the-aios/surface-core/toolUse';
+import { UsageReader } from '@the-aios/surface-core/usageReader';
 import { fsUsageIo } from './usageIo';
 import * as vscode from 'vscode';
 import { getMonthData, openDailyNote } from './calendar';

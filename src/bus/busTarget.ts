@@ -1,4 +1,4 @@
-import { resolveSessionName, resolveFormerName } from '@the-aios/core/nameMatch';
+import { resolveSessionName, resolveFormerName } from '@the-aios/surface-core/nameMatch';
 
 /**
  * The session name a bus request addresses. A request to a LIVE session (send, kill, resume to a

@@ -1,4 +1,4 @@
-import { hasControlChar } from '@the-aios/core/busPayload';
+import { hasControlChar } from '@the-aios/surface-core/busPayload';
 
 /**
  * The one check before Glass types a line into a terminal: true when the text must NOT be typed (it

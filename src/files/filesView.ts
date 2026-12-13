@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { hasControlChar } from '@the-aios/core/busPayload';
+import { hasControlChar } from '@the-aios/surface-core/busPayload';
 import { pathInsertion, recordedDialect } from '../core/terminalShell';
 import * as fs from 'fs';
 import * as path from 'path';

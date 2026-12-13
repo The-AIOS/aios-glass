@@ -2,13 +2,13 @@
 /**
  * Does the .vsix carry the one runtime dependency, and nothing else from node_modules?
  *
- * Glass has no bundler: `out/` is plain compiled files that `require('@the-aios/core/…')` at
+ * Glass has no bundler: `out/` is plain compiled files that `require('@the-aios/surface-core/…')` at
  * activation. For years the extension had no runtime dependency at all, so it was packaged with
  * `--no-dependencies` and `.vscodeignore` dropped `node_modules/` whole. Packaged that way today
  * the .vsix builds, installs, and fails on its first require, in the operator's editor.
  *
  * Two questions, both from the archive's own file list:
- *   1. every module of the installed @the-aios/core is in the .vsix, with its package.json
+ *   1. every module of the installed @the-aios/surface-core is in the .vsix, with its package.json
  *      (the subpath imports resolve through its `exports`) and its LICENSE, and no other file
  *      of it: no source maps, no type declarations, no cases files;
  *   2. nothing else under node_modules is. A second dependency that slips in unannounced ships
@@ -27,7 +27,7 @@ const fail = (msg) => { console.error(`check-vsix ✗ ${msg}`); process.exit(1);
 if (!vsix || !existsSync(vsix)) fail(`no such file: ${vsix || '(none given)'}`);
 
 /* The runtime dependencies that are allowed inside the .vsix. */
-const ALLOWED = ['@the-aios/core'];
+const ALLOWED = ['@the-aios/surface-core'];
 
 const entries = execFileSync('unzip', ['-Z1', vsix], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   .split('\n').filter(Boolean);

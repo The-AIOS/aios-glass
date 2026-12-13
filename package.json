@@ -633,7 +633,7 @@
     "test": "npm run compile && node --test out/test/*.test.js"
   },
   "dependencies": {
-    "@the-aios/core": "0.1.0"
+    "@the-aios/surface-core": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^20.x",
