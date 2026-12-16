@@ -51,6 +51,7 @@ import { initGlassState } from './state';
 import { initOperatorScope } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
+import { openRootList } from './core/openRoots';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -1370,12 +1371,10 @@ export function activate(context: vscode.ExtensionContext): void {
   let openRoots: PreparedRoot[] = [];
   let openOff = '';
   const prepareOpenRoots = (): void => {
-    /* The root as written (~/aios) beside the resolved one: prepareRoots keeps each one's written and real form, so a
-       path a session gives through ~/aios and the same path through the real folder both pass. frameworkRoot() alone
-       is resolved, and every ~/aios path was refused as "not available" (0.6.0 hand test, G2; the App's fd9f136). */
-    const fw = frameworkRoot();
-    const written = frameworkPathAsWritten();
-    openRoots = fw ? prepareRoots([...new Set([written, fw].filter((r): r is string => !!r))], os.homedir()) : [];
+    /* The root as written (~/aios) beside the resolved one, so a path a session gives through ~/aios and the same path
+       through the real folder both pass (0.6.0 hand test, G2; the App's fd9f136). openRootList adds the written one
+       only when it resolves to frameworkRoot(): never a second root when that fell through to another folder (#88). */
+    openRoots = prepareRoots(openRootList(frameworkRoot(), frameworkPathAsWritten()), os.homedir());
     /* prepareRoots already drops a root that does not hold vault/ and plugins/aios/. The root stays as
        prepared until the window reloads. */
     openOff = !openRoots.length ? 'there is no usable framework root (missing, the home folder, inside a hidden folder, or without vault/ and plugins/aios/); it is read when the window starts' : '';
