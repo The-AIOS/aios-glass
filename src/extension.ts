@@ -50,7 +50,8 @@ import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
 import { initOperatorScope } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
-import { frameworkRoot } from './home/vault';
+import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
+import { openRootList } from './core/openRoots';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -1370,8 +1371,10 @@ export function activate(context: vscode.ExtensionContext): void {
   let openRoots: PreparedRoot[] = [];
   let openOff = '';
   const prepareOpenRoots = (): void => {
-    const fw = frameworkRoot();
-    openRoots = fw ? prepareRoots([fw], os.homedir()) : [];
+    /* The root as written (~/aios) beside the resolved one, so a path a session gives through ~/aios and the same path
+       through the real folder both pass (0.6.0 hand test, G2; the App's fd9f136). openRootList adds the written one
+       only when it resolves to frameworkRoot(): never a second root when that fell through to another folder (#88). */
+    openRoots = prepareRoots(openRootList(frameworkRoot(), frameworkPathAsWritten()), os.homedir());
     /* prepareRoots already drops a root that does not hold vault/ and plugins/aios/. The root stays as
        prepared until the window reloads. */
     openOff = !openRoots.length ? 'there is no usable framework root (missing, the home folder, inside a hidden folder, or without vault/ and plugins/aios/); it is read when the window starts' : '';
