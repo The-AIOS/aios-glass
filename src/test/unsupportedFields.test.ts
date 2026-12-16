@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import { unsupportedFieldReason } from '../bus/unsupportedFields';
-import { normalizeVerb } from '../core/busVerbs';
+import { normalizeVerb } from '@the-aios/surface-core/busVerbs';
+import { buildInboxReadme } from '@the-aios/surface-core/inboxReadme';
 
 test('a spawn or resume carrying cwd is refused, naming the field and the surface that has it', () => {
   for (const req of [{ name: 'heron', cwd: '/tmp/x' }, { action: 'spawn', name: 'heron', cwd: '/tmp/x' }, { action: 'resume', name: 'heron', cwd: '' }]) {
@@ -32,7 +33,7 @@ test('the bus dead-letters it before any launch, and the inbox README says so', 
   assert.match(src.slice(gate, refuse), /appSurfaceAlive\(\) && releaseToSibling\(held\)/, 'handed to the App only when it is alive');
   assert.match(src.slice(gate, refuse), /typeof \(req as Record<string, unknown>\)\.surface !== 'string'/, 'a request pinned to a surface is never re-routed');
   assert.ok(refuse < src.indexOf("if (action === 'kill')", refuse) && refuse < src.indexOf('await launchSpawn(name, task', refuse), 'before anything is launched');
-  assert.match(src, /Glass dead-letters a request carrying `cwd`/);
+  assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /Glass dead-letters a request carrying `cwd`/);
 });
 
 test('addDirs (App PR 89) is refused by name on spawn and resume, never dropped; send ignores it', () => {
@@ -41,7 +42,7 @@ test('addDirs (App PR 89) is refused by name on spawn and resume, never dropped;
   }
   assert.equal(unsupportedFieldReason({ name: 'heron', addDirs: null }, 'spawn'), undefined);
   assert.equal(unsupportedFieldReason({ name: 'heron', addDirs: [] }, 'spawn'), undefined, 'an empty list is none, as on the App');
-  assert.match(fs.readFileSync('src/extension.ts', 'utf8'), /Glass dead-letters a request carrying a non-empty `addDirs`/, 'the README says so');
+  assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /Glass dead-letters a request carrying a non-empty `addDirs`|`addDirs`[^\n]*Glass does not honour it/, 'the README says so');
   assert.equal(unsupportedFieldReason({ action: 'send', name: 'heron', addDirs: ['/x'], prompt: 'p' }, 'send'), undefined);
 });
 
@@ -56,5 +57,5 @@ test('group (App 0.15.0) is advisory: never a refusal, handed to the App when it
   const src = fs.readFileSync('src/extension.ts', 'utf8');
   assert.match(src, /if \(group && typeof \(req as Record<string, unknown>\)\.surface !== 'string' && appSurfaceAlive\(\) && releaseToSibling\(held\)\) \{ return; \}/, 'to the App when it is alive and the sender did not pin a surface');
   assert.match(src, /group '\$\{group\}' NOT applied: this surface has no tab groups/, 'otherwise started, and the log says so');
-  assert.match(src, /'- `group` \(spawn, resume\) — \*\*App only\*\*/, 'and the inbox README Glass writes documents it beside cwd and addDirs');
+  assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /Glass has no tab groups/, 'and the inbox README Glass writes (the shared text, #266) documents it');
 });

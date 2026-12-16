@@ -2,6 +2,9 @@
 src/**
 out/**/*.map
 node_modules/**
+!node_modules/@the-aios/surface-core/package.json
+!node_modules/@the-aios/surface-core/LICENSE
+!node_modules/@the-aios/surface-core/dist/*.js
 tsconfig.json
 .gitignore
 **/*.ts

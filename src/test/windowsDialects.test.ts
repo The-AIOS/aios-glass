@@ -13,10 +13,11 @@ import * as path from 'node:path';
 import { quoteFor, splitsAsNativeArg, typedShellFor, isWslLauncher } from '../core/spawnShell';
 import { addDirFlag, wrapperStartupFiles } from '../bus/wrapperCaps';
 import { askCmd, sessionLine } from '../bus/launchCmd';
-import { addDirArgs } from '../core/addDir';
+import { addDirArgs } from '@the-aios/surface-core/addDir';
 import { claudeDirForDocs } from '../agents/claudeDir';
 import { glassTerminalShell, pathInsertion, shellProgram, recordedDialect, DIALECT_ENV } from '../core/terminalShell';
 import { sessionTerminalEnv } from '../core/terminalEnv';
+import { buildInboxReadme } from '@the-aios/surface-core/inboxReadme';
 
 const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
 
@@ -74,10 +75,12 @@ test('the Ask AIOS line and the README paths', () => {
   assert.equal(claudeDirForDocs({}), '~/.claude');
   assert.equal(claudeDirForDocs({ CLAUDE_CONFIG_DIR: 'C:\\Users\\op\\claude-b\\' }), 'C:/Users/op/claude-b');
   assert.equal(claudeDirForDocs({ CLAUDE_CONFIG_DIR: '/home/op/.claude-b' }), '/home/op/.claude-b');
+  /* #266: Glass writes the shared text, naming the folder Claude Code really uses (claudeDirForDocs). */
   const ext = fs.readFileSync('src/extension.ts', 'utf8');
-  const readme = ext.slice(ext.indexOf('    const readme = ['), ext.indexOf("].join('\\n');", ext.indexOf('    const readme = [')));
+  assert.match(ext, /const cc = claudeDirForDocs\(\);[\s\S]{0,600}buildInboxReadme\(\{ surface: 'glass', version, claudeDir: cc \}\)/);
+  const readme = buildInboxReadme({ surface: 'glass', version: '0.6.0', claudeDir: 'C:/Users/op/claude-b' });
   assert.doesNotMatch(readme, /~\/\.claude\/(sessions|projects)/, 'the README names the folder Claude Code really uses');
-  assert.equal((readme.match(/\$\{cc\}\/(sessions|projects)/g) || []).length, 3);
+  assert.equal((readme.match(/C:\/Users\/op\/claude-b\/(sessions|projects)/g) || []).length, 3);
   assert.match(fs.readFileSync('src/home/configMenu.ts', 'utf8'), /t\('Default model — writes \{file\}'\)\.replace\('\{file\}', `\$\{claudeDirForDocs\(\)\}\/settings\.json`\)/);
 });
 

@@ -2,7 +2,7 @@
   "name": "aios-glass",
   "displayName": "AIOS Glass",
   "description": "A friendly glass layer over the AIOS — run rituals, browse agents, manage spaces, all from inside Antigravity. Glass, not engine.",
-  "version": "0.5.21",
+  "version": "0.6.0",
   "publisher": "the-aios",
   "license": "GPL-2.0-or-later",
   "repository": {
@@ -219,6 +219,11 @@
       {
         "command": "aios.nextWaiting",
         "title": "%cmd.nextWaiting%"
+      },
+      {
+        "command": "aios.openSnapshotForEdit",
+        "title": "%cmd.openSnapshotForEdit%",
+        "icon": "$(edit)"
       }
     ],
     "keybindings": [
@@ -343,6 +348,11 @@
         {
           "command": "aios.openHome",
           "group": "navigation"
+        },
+        {
+          "command": "aios.openSnapshotForEdit",
+          "when": "resourceScheme == aios-open",
+          "group": "navigation"
         }
       ],
       "view/title": [
@@ -380,6 +390,10 @@
         {
           "command": "aios.openCapability",
           "when": "false"
+        },
+        {
+          "command": "aios.openSnapshotForEdit",
+          "when": "resourceScheme == aios-open"
         }
       ]
     },
@@ -631,6 +645,9 @@
     "watch": "tsc -watch -p ./",
     "smoke": "node scripts/smoke.mjs",
     "test": "npm run compile && node --test out/test/*.test.js"
+  },
+  "dependencies": {
+    "@the-aios/surface-core": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^20.x",
