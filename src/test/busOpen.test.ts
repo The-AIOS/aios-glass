@@ -11,6 +11,9 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { prepareRoots, decideOpen } from '@the-aios/surface-core/openRequest';
 
 const ext = fs.readFileSync('src/extension.ts', 'utf8');
 const snap = fs.readFileSync('src/bus/openSnapshot.ts', 'utf8');
@@ -30,7 +33,8 @@ test('open goes to the shared decision before the name check (the name is who as
 
 test('the root is the framework root alone, prepared once when the bus starts, and open is off without one', () => {
   const prep = between(ext, 'const prepareOpenRoots = (): void => {', '\n  };');
-  assert.match(prep, /prepareRoots\(\[fw\], os\.homedir\(\)\)/);
+  assert.match(prep, /const written = frameworkPathAsWritten\(\);/, 'the root as written (~/aios) is passed too');
+  assert.match(prep, /prepareRoots\(\[\.\.\.new Set\(\[written, fw\]\.filter\(\(r\): r is string => !!r\)\)\], os\.homedir\(\)\)/);
   assert.doesNotMatch(prep, /workspace|WORKSPACE|stateGet/, 'the workspace-folder list is session-writable and is not a root');
   assert.match(prep, /without vault\/ and plugins\/aios\/\); it is read when the window starts/, 'the dead letter says why, and that a reload re-reads it');
   assert.match(ext, /prepareOpenRoots\(\);   \/\/ contract 5: the root is resolved once, here/);
@@ -112,4 +116,25 @@ test('the read-only notice and the gone-copy notice are translated', () => {
     const j = JSON.parse(fs.readFileSync(`l10n/bundle.l10n.${loc}.json`, 'utf8')) as Record<string, string>;
     for (const k of keys) assert.ok(j[k] && j[k] !== k, `${loc}: ${k.slice(0, 30)}…`);
   }
+});
+
+test('a framework reached through a link opens by either spelling when the root goes in as written and resolved (0.6.0 hand test, G2)', () => {
+  /* Glass's expandHome resolves ~/aios to the real folder; with only that root, a ~/aios path was refused. */
+  const t = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'glass-open-root-')));
+  const real = path.join(t, 'obsidian');
+  fs.mkdirSync(path.join(real, 'vault', 'notes'), { recursive: true });
+  fs.mkdirSync(path.join(real, 'plugins', 'aios'), { recursive: true });
+  fs.writeFileSync(path.join(real, 'vault', 'notes', 'a.md'), '# a\n');
+  const link = path.join(t, 'aios');
+  fs.symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir');   // Windows: what Setup makes
+  try {
+    const ask = (roots: ReturnType<typeof prepareRoots>, p: string) =>
+      decideOpen({ body: { action: 'open', name: 's', path: p }, seenAgoMs: 0, presentAtStart: false, nowMs: Date.now(), roots, decided: [] }).do;
+    const viaLink = path.join(link, 'vault', 'notes', 'a.md');
+    const viaReal = path.join(real, 'vault', 'notes', 'a.md');
+    const both = prepareRoots([...new Set([link, real])], os.homedir());
+    assert.equal(ask(both, viaLink), 'open', 'through the link');
+    assert.equal(ask(both, viaReal), 'open', 'through the real folder');
+    assert.equal(ask(prepareRoots([real], os.homedir()), viaLink), 'refuse', 'the resolved root alone refuses the link spelling');
+  } finally { fs.rmSync(t, { recursive: true, force: true }); }
 });

@@ -10,6 +10,19 @@ import * as vscode from 'vscode';
  * `vault/`). Falls back to the configured framework path, then the open
  * workspace root.
  */
+/**
+ * The framework folder AS WRITTEN in the setting (`~/aios` by default), expanded but NOT resolved. frameworkRoot()
+ * resolves it (expandHome follows links), which is right for reading files but loses the spelling a session uses: with
+ * `~/aios` a link to the real folder, the open check needs both forms (0.6.0 hand test, G2).
+ */
+export function frameworkPathAsWritten(): string | undefined {
+  const configured = (vscode.workspace.getConfiguration('aiosGlass').get<string>('frameworkPath', '~/aios') || '').trim();
+  if (!configured) return undefined;
+  if (configured === '~') return os.homedir();
+  if (configured.startsWith('~/')) return path.join(os.homedir(), configured.slice(2));
+  return path.isAbsolute(configured) ? configured : undefined;
+}
+
 export function frameworkRoot(): string | undefined {
   const dir = resolveCommandsDir();
   if (dir) return path.resolve(dir, '..', '..', '..');
