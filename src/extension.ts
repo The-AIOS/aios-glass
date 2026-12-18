@@ -53,6 +53,7 @@ import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
 import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
+import { ambiguousReason, ambiguousAfterTypedReason } from '@the-aios/surface-core/nameResolve';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -968,6 +969,10 @@ export function activate(context: vscode.ExtensionContext): void {
      bounded by `_releases` on the request file, on the 'no-terminal' path. */
   const deliverSend = async (name: string, prompt: string, sendFrom?: string, heldPath?: string): Promise<SendOutcome> => {
     const find = async () => (await listRunningAgents()).find((a) => a.name === name);
+    /* Two live sessions with this exact name: neither is "the" target, so nothing is typed and the registry settles
+       nothing (the App's stop, in the same words: @the-aios/surface-core/nameResolve). */
+    const sameName = async () => (await listRunningAgents()).filter((a) => a.name === name);
+    const theOne = async () => { const hits = await sameName(); return hits.length === 1 ? hits[0] : undefined; };
     const started = Date.now();
     let attempts = 0;   // how many times we have actually TYPED into the target
     /* SPILL HERE, before anything computes a needle. The spill first lived in sendToSession —
@@ -1040,7 +1045,14 @@ export function activate(context: vscode.ExtensionContext): void {
       return 'verified';
     };
     for (;;) {
-      if (isRc) { const settled = settledByRegistry(await find()); if (settled) return settled; }
+      const named = await sameName();
+      if (named.length > 1) {
+        const names = named.map((a) => a.name);
+        lastSendReason = firstTypedAt ? ambiguousAfterTypedReason(name, names) : ambiguousReason(name, names);
+        log(`spawn-inbox: send → '${name}' NOT DELIVERED — ${lastSendReason}`);
+        return 'undeliverable';
+      }
+      if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }
       /* A live but busy target is waited on until its next idle (QUEUE_CEILING_MS), not
          30 min; the never-type-into-busy rule is unchanged. */
       const decision = decideSend(await find(), Date.now() - myQueuedAt, TIMINGS.QUEUE_CEILING_MS);   // the ceiling runs from the FIRST queue time
@@ -1175,7 +1187,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
         await sleep(1500);
-        if (isRc) { const settled = settledByRegistry(await find()); if (settled) return settled; }   // #288
+        if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }   // #288
         const now = count(tx, needle);
         if (now === null) return finishUnverifiable();
         const verdict = verifyVerdict(before, now);

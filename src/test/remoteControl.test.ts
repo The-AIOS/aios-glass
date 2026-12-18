@@ -39,6 +39,16 @@ test('#288: the registry settles only a /remote-control send, and only when Remo
   assert.equal(remoteControlSettle('/compact', true, true), 'none');
 });
 
+test('#288: done untyped only for the bare command; with text after it, it is typed like any send', () => {
+  for (const p of ['/remote-control', '/rc', '  /remote-control  ', '/rc\n']) {
+    assert.equal(remoteControlSettle(p, false, true), 'satisfied', `bare ${JSON.stringify(p)}, attached, not typed`);
+  }
+  for (const p of ['/remote-control heron', '/rc please look at the build', '/remote-control  x']) {
+    assert.equal(remoteControlSettle(p, false, true), 'none', `with text ${JSON.stringify(p)}, attached, not typed: typed, never dropped`);
+    assert.equal(remoteControlSettle(p, true, true), 'delivered', `with text ${JSON.stringify(p)}, attached after typing: delivered`);
+  }
+});
+
 test('#288: the registry reader keeps only that Remote Control is attached, never the id', { skip: process.platform === 'win32' }, async () => {
   const { listRunningAgents } = await import('../agents/running');
   const heron = async () => (await listRunningAgents()).find((a) => a.name === 'heron');
@@ -61,16 +71,17 @@ const settledFn = send.slice(send.indexOf('const settledByRegistry'), send.index
 test('#288 wiring: checked at the top of every pass, before any hold, give-up or type', () => {
   assert.ok(send.length > 1000 && settledFn.length > 50, 'found deliverSend and settledByRegistry');
   const loop = send.slice(send.indexOf('    for (;;) {'));
-  const check = loop.indexOf('if (isRc) { const settled = settledByRegistry(await find()); if (settled) return settled; }');
+  const check = loop.indexOf('if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }');
   assert.ok(check > 0, 'the check is in the loop');
   assert.ok(check < loop.indexOf('decideSend(await find(),'), 'before the busy/undeliverable decision');
-  assert.ok(check < loop.indexOf("return 'undeliverable';"), 'before any dead letter');
+  assert.ok(check < loop.indexOf("if (decision.do === 'undeliverable')"), 'before the send decision\'s dead letter');
+  assert.ok(loop.indexOf('if (named.length > 1) {') < check, 'after the same-name stop: an ambiguous name settles nothing');
   assert.ok(check < loop.indexOf('await sendToSession('), 'before typing');
 });
 
 test('#288 wiring: after the typing, each verify tick asks the registry before the transcript', () => {
   const verify = send.slice(send.indexOf('const deadline = Date.now() + 20000;'));
-  const reg = verify.indexOf('if (isRc) { const settled = settledByRegistry(await find()); if (settled) return settled; }');
+  const reg = verify.indexOf('if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }');
   assert.ok(reg > 0 && reg < verify.indexOf('const now = count(tx, needle);'), 'registry first, then the transcript');
 });
 
@@ -81,4 +92,22 @@ test('#288 wiring: a settled send ends as done, never a dead letter, and only wh
   assert.match(settledFn, /return 'verified';/);
   assert.doesNotMatch(settledFn, /'undeliverable'|'release'|'no-terminal'|sendToSession/, 'never a dead letter, a hand-off or a type');
   assert.match(send, /const isRc = isRemoteControlSend\(prompt\);/);
+});
+
+test('two live sessions with the same name: nothing is typed and the registry settles nothing, in the App\'s words', () => {
+  assert.match(send, /const sameName = async \(\) => \(await listRunningAgents\(\)\)\.filter\(\(a\) => a\.name === name\);/);
+  assert.match(send, /const theOne = async \(\) => \{ const hits = await sameName\(\); return hits\.length === 1 \? hits\[0\] : undefined; \};/,
+    'the settle reads the one session with the name, or none');
+  const loop = send.slice(send.indexOf('    for (;;) {'));
+  const stop = loop.indexOf('if (named.length > 1) {');
+  assert.ok(stop > 0, 'checked in the loop');
+  assert.ok(stop < loop.indexOf('settledByRegistry('), 'before any settle');
+  assert.ok(stop < loop.indexOf('decideSend('), 'before the send decision');
+  assert.ok(stop < loop.indexOf('await sendToSession('), 'before typing');
+  const block = loop.slice(stop, loop.indexOf("return 'undeliverable';", stop) + 30);
+  assert.match(block, /lastSendReason = firstTypedAt \? ambiguousAfterTypedReason\(name, names\) : ambiguousReason\(name, names\);/,
+    'the shared wording: not delivered, or typed once and may have arrived');
+  assert.match(block, /return 'undeliverable';/);
+  assert.match(ext, /import \{ ambiguousReason, ambiguousAfterTypedReason \} from '@the-aios\/surface-core\/nameResolve';/);
+  for (const m of send.matchAll(/settledByRegistry\(([^)]*\))\)/g)) if (m[1] !== 'a: { remoteControl?: true } | undefined') assert.equal(m[1], 'await theOne()', 'every settle reads through theOne');
 });
