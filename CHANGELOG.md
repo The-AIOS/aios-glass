@@ -6,6 +6,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0]
+
+> **Your own settings decide where Glass finds the framework and how it starts Claude Code, and a Remote Control reconnect is no longer reported as undelivered.** Alongside the AIOS App 0.21.0 and framework v0.8.27. Open VSX updates Glass for you.
+
+### Changed
+- **The framework folder and the Claude Code command come from your user settings only** (#89). `aiosGlass.frameworkPath` and `aiosGlass.claudeCommand` are read from your user settings, or their defaults, never from a workspace's settings. A workspace whose `.vscode/settings.json` or `.code-workspace` file still sets one gets a notice at each start, saying Glass ignores it there. If you set either in a workspace, set it in your user settings instead.
+
+### Fixed
+- **A Remote Control reconnect is no longer reported as undelivered** (The-AIOS/aios-app#288). Claude Code 2.1.347 and later writes no transcript record for `/remote-control`, so a reconnect sent through the spawn inbox was marked undelivered 30 minutes later although it had worked. A bare `/remote-control` now counts as delivered once Claude Code's session registry shows Remote Control attached. A reconnect for a session that is already attached again ends without typing, so it no longer opens the Remote Control panel. A `/remote-control` with text after it is a message to Claude, and is delivered like any other.
+- **A message to a name that two running sessions share is typed into neither.** It is reported as undelivered, in the same words as the AIOS App, and says so when it had already been typed once.
+
 ## [0.6.0] — 2026-12-15
 
 > **Nothing you send to a busy session is lost, and a session can show you a file in a Glass tab.** Glass now runs the shared package for the rules it and the AIOS App both follow, built from the same code the App runs. Alongside the AIOS App 0.20.0 and framework v0.8.25. Open VSX updates Glass for you.
