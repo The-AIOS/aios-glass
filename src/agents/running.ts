@@ -37,6 +37,8 @@ export interface RunningAgent {
   entrypoint: string;
   /** Names the session had before it was renamed (the registry's `formerNames`), newest last. */
   formerNames?: string[];
+  /** #288: Remote Control is attached (the entry holds a `bridgeSessionId`). Only that it is there is kept, never the id. */
+  remoteControl?: true;
 }
 
 /**
@@ -111,6 +113,7 @@ function listRegistryEntries(): Promise<{ agent: RunningAgent; recorded: number 
           kind: String(d?.kind ?? '').trim() || 'interactive',
           entrypoint: String(d?.entrypoint ?? '').trim(),
           ...(formerNamesOf(d?.formerNames).length ? { formerNames: formerNamesOf(d?.formerNames) } : {}),
+          ...(typeof d?.bridgeSessionId === 'string' && d.bridgeSessionId.trim() ? { remoteControl: true as const } : {}),
         } });
       }
 
