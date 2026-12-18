@@ -403,7 +403,8 @@
         "aiosGlass.frameworkPath": {
           "type": "string",
           "default": "~/aios",
-          "markdownDescription": "Path to your AIOS framework root (the folder containing `plugins/aios/commands/`). `~` is expanded to your home directory. If empty, AIOS Glass falls back to the open workspace root."
+          "scope": "machine",
+          "markdownDescription": "Path to your AIOS framework root (the folder containing `plugins/aios/commands/`). `~` is expanded to your home directory. If empty, AIOS Glass falls back to the open workspace root. Only your user settings can set it; a workspace's settings cannot."
         },
         "aiosGlass.claudeCommand": {
           "type": "string",
