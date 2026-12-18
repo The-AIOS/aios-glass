@@ -349,5 +349,7 @@
   "AIOS Glass: there is no note for that day.": "AIOS Glass: esse dia não tem nota.",
   "Plan your day": "Planejar meu dia",
   "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "terminou; o terminal ficou aberto (pode haver algo rodando nele, ou ele foi renomeado). Veja o log do AIOS Glass.",
-  "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Caminho copiado: no Windows, o Glass só digita nos terminais que abriu. Cole-o neste"
+  "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Caminho copiado: no Windows, o Glass só digita nos terminais que abriu. Cole-o neste",
+  "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.": "O AIOS Glass ignora aiosGlass.frameworkPath nas configurações deste workspace. Ele lê a pasta do framework só das suas configurações de usuário.",
+  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "O AIOS Glass ignora aiosGlass.claudeCommand nas configurações deste workspace. Ele lê o comando que inicia o Claude Code só das suas configurações de usuário."
 }

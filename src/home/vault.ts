@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { identityRowsIn, choosePrimaryIdentity } from '@the-aios/surface-core/primaryIdentity';
-import { resolveCommandsDir, expandHome } from '../aios/commands';
+import { resolveCommandsDir, expandHome, configuredFrameworkPath } from '../aios/commands';
 import * as vscode from 'vscode';
 
 /**
@@ -16,7 +16,7 @@ import * as vscode from 'vscode';
  * `~/aios` a link to the real folder, the open check needs both forms (0.6.0 hand test, G2).
  */
 export function frameworkPathAsWritten(): string | undefined {
-  const configured = (vscode.workspace.getConfiguration('aiosGlass').get<string>('frameworkPath', '~/aios') || '').trim();
+  const configured = (configuredFrameworkPath() || '').trim();
   if (!configured) return undefined;
   if (configured === '~') return os.homedir();
   if (configured.startsWith('~/')) return path.join(os.homedir(), configured.slice(2));
@@ -26,7 +26,7 @@ export function frameworkPathAsWritten(): string | undefined {
 export function frameworkRoot(): string | undefined {
   const dir = resolveCommandsDir();
   if (dir) return path.resolve(dir, '..', '..', '..');
-  const configured = vscode.workspace.getConfiguration('aiosGlass').get<string>('frameworkPath', '~/aios');
+  const configured = configuredFrameworkPath();
   if (configured && configured.trim()) return expandHome(configured.trim());
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 }

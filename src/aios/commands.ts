@@ -4,6 +4,12 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { parseFrontmatter } from '@the-aios/surface-core/frontmatter';
+import { machineFrameworkPath } from './frameworkSetting';
+
+/** #89: `aiosGlass.frameworkPath` from user settings only, never a workspace's (aios/frameworkSetting). */
+export function configuredFrameworkPath(): string {
+  return machineFrameworkPath(vscode.workspace.getConfiguration('aiosGlass').inspect<string>('frameworkPath'));
+}
 
 /**
  * An AIOS slash command, discovered at runtime from the framework's
@@ -63,9 +69,7 @@ export function expandHome(p: string): string {
  * Returns null if no candidate contains `plugins/aios/commands`.
  */
 export function resolveCommandsDir(): string | null {
-  const configured = vscode.workspace
-    .getConfiguration('aiosGlass')
-    .get<string>('frameworkPath', '~/aios');
+  const configured = configuredFrameworkPath();
 
   const candidates: string[] = [];
   if (configured && configured.trim()) {

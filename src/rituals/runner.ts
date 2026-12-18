@@ -3,7 +3,8 @@ import { refuseTyping } from '../core/typeGuard';
 import { resolveBash } from '../home/resolveBash';
 import { accountsChanged } from '../home/config';
 import * as vscode from 'vscode';
-import { AiosCommand, discoverCommands, expandHome, resolveCommandsDir } from '../aios/commands';
+import { AiosCommand, discoverCommands, expandHome, resolveCommandsDir, configuredFrameworkPath } from '../aios/commands';
+import { machineClaudeCommand } from '../aios/frameworkSetting';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -51,7 +52,7 @@ const TERM_NAME = 'AIOS · Claude';
 function frameworkRoot(): string | undefined {
   const dir = resolveCommandsDir();
   if (dir) return path.resolve(dir, '..', '..', '..');
-  const configured = vscode.workspace.getConfiguration('aiosGlass').get<string>('frameworkPath', '~/aios');
+  const configured = configuredFrameworkPath();
   return configured ? expandHome(configured) : undefined;
 }
 
@@ -91,7 +92,7 @@ function newTerminal(style?: TermStyle): vscode.Terminal {
 }
 
 function claudeBin(): string {
-  return vscode.workspace.getConfiguration('aiosGlass').get<string>('claudeCommand', 'claude') || 'claude';
+  return machineClaudeCommand(vscode.workspace.getConfiguration('aiosGlass').inspect<string>('claudeCommand'));   // user settings only
 }
 
 /* Every line Glass types goes into a terminal that runs zsh/bash, or PowerShell on Windows, and the
