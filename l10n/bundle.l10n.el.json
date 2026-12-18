@@ -64,5 +64,6 @@
   "Plan your day": "Πλάνο ημέρας",
   "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "έχει τερματιστεί· το τερματικό της έμεινε ανοιχτό (ίσως τρέχει κάτι σε αυτό ή μετονομάστηκε). Δείτε το αρχείο καταγραφής του AIOS Glass.",
   "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Η διαδρομή αντιγράφηκε: στα Windows, το Glass πληκτρολογεί μόνο σε τερματικά που άνοιξε το ίδιο. Επικολλήστε τη σε αυτό",
-  "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.": "Το AIOS Glass αγνοεί το aiosGlass.frameworkPath στις ρυθμίσεις αυτού του χώρου εργασίας. Διαβάζει τον φάκελο του framework μόνο από τις ρυθμίσεις χρήστη σου."
+  "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.": "Το AIOS Glass αγνοεί το aiosGlass.frameworkPath στις ρυθμίσεις αυτού του χώρου εργασίας. Διαβάζει τον φάκελο του framework μόνο από τις ρυθμίσεις χρήστη σου.",
+  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "Το AIOS Glass αγνοεί το aiosGlass.claudeCommand στις ρυθμίσεις αυτού του χώρου εργασίας. Διαβάζει την εντολή που ξεκινά το Claude Code μόνο από τις ρυθμίσεις χρήστη σου."
 }

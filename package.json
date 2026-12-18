@@ -409,7 +409,8 @@
         "aiosGlass.claudeCommand": {
           "type": "string",
           "default": "claude",
-          "markdownDescription": "The command used to launch native Claude Code. Rituals run as `<claudeCommand> \"/aios:<ritual>\"` in an integrated terminal."
+          "scope": "machine",
+          "markdownDescription": "The command used to launch native Claude Code. Rituals run as `<claudeCommand> \"/aios:<ritual>\"` in an integrated terminal. Only your user settings can set it; a workspace's settings cannot."
         },
         "aiosGlass.openNotesIn": {
           "type": "string",

@@ -29,7 +29,7 @@ import { goWithAgents } from './tasks/goWithAgents';
 import { closeAll } from './tasks/closeAll';
 import { primaryName, contextDir, ContextKind } from './home/vault';
 import { AiosCommand, resolveCommandsDir, discoverCommands, configuredFrameworkPath } from './aios/commands';
-import { mentionsFrameworkPath, WORKSPACE_FRAMEWORK_PATH_NOTICE } from './aios/frameworkSetting';
+import { mentionsSetting, USER_ONLY_SETTINGS } from './aios/frameworkSetting';
 import { HomeViewProvider } from './home/homePanel';
 import { FilesViewProvider } from './files/filesView';
 import { spawnAgentFlow, spawnWorker } from './agents/spawn';
@@ -92,18 +92,21 @@ function noteWhen(ts: number): string {
 const snapshots = new SnapshotFs();
 
 /**
- * #89: `aiosGlass.frameworkPath` is machine-scoped, so a workspace's value is ignored (aios/frameworkSetting). A workspace
- * whose settings still set it gets one notice saying so. Read as text from each folder's `.vscode/settings.json` and the
- * `.code-workspace` file, because VS Code no longer reports the ignored value. Best effort: an unreadable file says nothing.
+ * #89: `aiosGlass.frameworkPath` and `aiosGlass.claudeCommand` are machine-scoped, so a workspace's value is ignored
+ * (aios/frameworkSetting). A workspace whose settings still set one gets one notice for it. Read as text from each folder's
+ * `.vscode/settings.json` and the `.code-workspace` file, because VS Code no longer reports the ignored value. Best
+ * effort: an unreadable file says nothing.
  */
-function noticeWorkspaceFrameworkPath(): void {
+function noticeWorkspaceUserOnlySettings(): void {
   const files = (vscode.workspace.workspaceFolders ?? [])
     .filter((f) => f.uri.scheme === 'file')
     .map((f) => path.join(f.uri.fsPath, '.vscode', 'settings.json'));
   const wsFile = vscode.workspace.workspaceFile;
   if (wsFile && wsFile.scheme === 'file') files.push(wsFile.fsPath);
-  const sets = files.some((f) => { try { return mentionsFrameworkPath(fs.readFileSync(f, 'utf8')); } catch { return false; } });
-  if (sets) void vscode.window.showWarningMessage(t(WORKSPACE_FRAMEWORK_PATH_NOTICE));
+  const texts = files.map((f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } });
+  for (const s of USER_ONLY_SETTINGS) {
+    if (texts.some((x) => mentionsSetting(x, s.key))) void vscode.window.showWarningMessage(t(s.notice));
+  }
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -113,7 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
   initI18n(context.extensionUri); // host-string translator (popups follow aiosGlass.language)
   const version = (context.extension.packageJSON as { version?: string }).version ?? '?';
   log(`AIOS Glass ${version} activated. This channel records ACTION FAILURES (a click that did nothing, a failed launch, a state write error). Nothing below this line = everything is healthy.`);
-  noticeWorkspaceFrameworkPath();   // #89
+  noticeWorkspaceUserOnlySettings();   // #89
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source

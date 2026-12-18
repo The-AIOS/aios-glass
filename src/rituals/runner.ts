@@ -4,6 +4,7 @@ import { resolveBash } from '../home/resolveBash';
 import { accountsChanged } from '../home/config';
 import * as vscode from 'vscode';
 import { AiosCommand, discoverCommands, expandHome, resolveCommandsDir, configuredFrameworkPath } from '../aios/commands';
+import { machineClaudeCommand } from '../aios/frameworkSetting';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -91,7 +92,7 @@ function newTerminal(style?: TermStyle): vscode.Terminal {
 }
 
 function claudeBin(): string {
-  return vscode.workspace.getConfiguration('aiosGlass').get<string>('claudeCommand', 'claude') || 'claude';
+  return machineClaudeCommand(vscode.workspace.getConfiguration('aiosGlass').inspect<string>('claudeCommand'));   // user settings only
 }
 
 /* Every line Glass types goes into a terminal that runs zsh/bash, or PowerShell on Windows, and the
