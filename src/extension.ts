@@ -52,6 +52,7 @@ import { initOperatorScope } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
+import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -1023,7 +1024,23 @@ export function activate(context: vscode.ExtensionContext): void {
       log(`spawn-inbox: send → '${name}' typed once; its transcript could not be read, so it is not verified and will not be re-typed`);
       return 'unverified';
     };
+    /* #288: a `/remote-control` send is settled by the target's registry entry (core/remoteControl). Before it is typed, a
+       target that has Remote Control again needs nothing, and typing it would open the panel: the request is done, untyped,
+       with no dead letter. After it is typed, Remote Control attached is the proof of delivery, because Claude Code 2.1.347
+       and later writes no transcript record for the command. Checked on every pass, so a held request ends as soon as the
+       registry answers. */
+    const isRc = isRemoteControlSend(prompt);
+    const settledByRegistry = (a: { remoteControl?: true } | undefined): SendOutcome | undefined => {
+      const settle = remoteControlSettle(prompt, !!firstTypedAt, a ? a.remoteControl === true : undefined);
+      if (settle === 'none') return undefined;
+      if (heldPath && !fs.existsSync(heldPath)) return 'gone';   // no longer ours to end
+      log(settle === 'delivered'
+        ? `spawn-inbox: send → '${name}' delivered + VERIFIED in the registry (Remote Control is attached) ✓`
+        : `spawn-inbox: send → '${name}' done without typing: Remote Control is already attached (registry), and typing ${prompt.trim().split(/\s/)[0]} would open its panel`);
+      return 'verified';
+    };
     for (;;) {
+      if (isRc) { const settled = settledByRegistry(await find()); if (settled) return settled; }
       /* A live but busy target is waited on until its next idle (QUEUE_CEILING_MS), not
          30 min; the never-type-into-busy rule is unchanged. */
       const decision = decideSend(await find(), Date.now() - myQueuedAt, TIMINGS.QUEUE_CEILING_MS);   // the ceiling runs from the FIRST queue time
@@ -1158,6 +1175,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
         await sleep(1500);
+        if (isRc) { const settled = settledByRegistry(await find()); if (settled) return settled; }   // #288
         const now = count(tx, needle);
         if (now === null) return finishUnverifiable();
         const verdict = verifyVerdict(before, now);
