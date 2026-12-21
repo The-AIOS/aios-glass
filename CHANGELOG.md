@@ -12,6 +12,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - **The framework folder and the Claude Code command come from your user settings only** (#89). `aiosGlass.frameworkPath` and `aiosGlass.claudeCommand` are read from your user settings, or their defaults, never from a workspace's settings. A workspace whose `.vscode/settings.json` or `.code-workspace` file still sets one gets a notice at each start, saying Glass ignores it there. If you set either in a workspace, set it in your user settings instead.
+- **The default-model picker offers Opus 5.6 and Sonnet 5.6**, each with a 1M-context entry, the same list as the AIOS App. With framework v0.8.27 they are listed as the current models, and Opus 5.5 and Sonnet 5.5 move down to the previous generations. With an older framework, 5.5 stays current and 5.6 is listed after it. Your current default does not change.
 
 ### Fixed
 - **A Remote Control reconnect is no longer reported as undelivered** (The-AIOS/aios-app#288). Claude Code 2.1.347 and later writes no transcript record for `/remote-control`, so a reconnect sent through the spawn inbox was marked undelivered 30 minutes later although it had worked. A bare `/remote-control` now counts as delivered once Claude Code's session registry shows Remote Control attached. A reconnect for a session that is already attached again ends without typing, so it no longer opens the Remote Control panel. A `/remote-control` with text after it is a message to Claude, and is delivered like any other.
