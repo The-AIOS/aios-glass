@@ -54,6 +54,7 @@ import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
 import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
+import { shellModeRefusal } from './core/shellMode';
 import { ambiguousReason, ambiguousAfterTypedReason } from '@the-aios/surface-core/nameResolve';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
@@ -1002,6 +1003,14 @@ export function activate(context: vscode.ExtensionContext): void {
        session, then a successful delivery reported as undelivered when the hold expired.
        Caught in a dev host; unit tests and smoke were green for all of it.
        Everything below must reason about the text that is actually sent. */
+    /* A bus message is never typed as a shell command (core/shellMode): refused before it waits its turn. A long or
+       multi-line one is typed as a line naming its file, and the text as typed is checked once more below. */
+    const refusal = shellModeRefusal(prompt, needsPointer(prompt) ? '' : prompt);
+    if (refusal) {
+      lastSendReason = `send to '${name}' refused: ${refusal}`;
+      log(`spawn-inbox: ${lastSendReason}`);
+      return 'undeliverable';
+    }
     const deliverText = spillIfLong(name, prompt);
     if (deliverText.failed) {
       void vscode.window.showWarningMessage(`AIOS Glass: refusing to send ${byteLength(prompt)} bytes to “${name}” — over the inline limit and the payload file could not be written. Nothing was delivered.`);
@@ -1193,6 +1202,9 @@ export function activate(context: vscode.ExtensionContext): void {
         await sleep(2000);
         continue;   // keep watching for a late arrival; never type again
       }
+      /* The text exactly as it will be typed: stamped, merged with others, or a line naming its file. */
+      const refusedNow = shellModeRefusal(text);
+      if (refusedNow) { lastSendReason = `send to '${name}' refused: ${refusedNow}`; log(`spawn-inbox: ${lastSendReason}`); return 'undeliverable'; }
       /* The request must still exist at the moment of typing. A hold deleted by hand (or
          retired by a newer message) between attempts was typed anyway — the "re-send from memory". */
       if (heldPath && !fs.existsSync(heldPath)) {
@@ -1699,6 +1711,9 @@ export function activate(context: vscode.ExtensionContext): void {
             + 'It was not reopened under the old name: its terminal and its tab would carry different names, and bus messages to either would be lost.');
           return;
         }
+        /* A resume's prompt is a message too, and so is the task of the spawn it may fall back to (core/shellMode). */
+        const refusal = shellModeRefusal(prompt);
+        if (refusal) { releaseRequest(held, true, `resume '${name}' refused, no session was started: ${refusal}`); return; }
         if (sid) {
           let advisorModel: string | undefined;
           if (c4.advisor) {
@@ -1733,6 +1748,8 @@ export function activate(context: vscode.ExtensionContext): void {
           log(`spawn-inbox: '${name}' already running — revealed`);
           releaseRequest(held, false); return;
         }
+        const refusal = shellModeRefusal(task);   // a task is a message too (core/shellMode)
+        if (refusal) { releaseRequest(held, true, `spawn '${name}' refused, no session was started: ${refusal}`); return; }
         const wm = workerModel();
         if (!wm) return;
         log(`spawn-inbox: spawning '${name}'${task ? ' with task' : ''}${wm.model ? ` [model ${wm.model}]` : ''}`);
