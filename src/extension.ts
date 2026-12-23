@@ -54,7 +54,7 @@ import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
 import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
-import { busTextRefusal } from './core/busText';
+import { aiosPlugins, typedTextRefusal, firstPromptRefusal } from './core/busText';
 import { ambiguousReason, ambiguousAfterTypedReason } from '@the-aios/surface-core/nameResolve';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
@@ -982,6 +982,9 @@ export function activate(context: vscode.ExtensionContext): void {
      existed (nothing sent, nothing to verify) read identically to one that was typed and lost.
      A dead letter is read by a human hours later and its reason IS the payload; a reason that
      describes the wrong failure sends them hunting for a delivery that never happened. */
+  /** The plugins whose commands the bus passes on (core/busText), read when one is met. From the folder the operator's own
+   *  settings name, never the open workspace that frameworkRoot() falls back to. */
+  const busPlugins = (): string[] => aiosPlugins(frameworkPathAsWritten());
   type SendNote = { lastSendReason: string };   // one per request: two sends can end in the same moment, and each dead letter names its own reason
   let lastSupersededBy = '';
   /* `releases` was a parameter here purely to feed decideAfterVerifyMiss. That branch is gone
@@ -1005,7 +1008,7 @@ export function activate(context: vscode.ExtensionContext): void {
        Everything below must reason about the text that is actually sent. */
     /* What the bus may put into a session (core/busText): anything else is refused before it waits its turn. A long or
        multi-line one is typed as a line naming its file, and the text as typed is checked once more below. */
-    const refusal = busTextRefusal(prompt, needsPointer(prompt) ? '' : prompt);
+    const refusal = typedTextRefusal(prompt, needsPointer(prompt) ? '' : prompt, busPlugins);
     if (refusal) {
       note.lastSendReason = `send to '${name}' refused: ${refusal}`;
       log(`spawn-inbox: ${note.lastSendReason}`);
@@ -1203,7 +1206,7 @@ export function activate(context: vscode.ExtensionContext): void {
         continue;   // keep watching for a late arrival; never type again
       }
       /* The text exactly as it will be typed: stamped, merged with others, or a line naming its file. */
-      const refusedNow = busTextRefusal(text);
+      const refusedNow = typedTextRefusal(text, text, busPlugins);
       if (refusedNow) { note.lastSendReason = `send to '${name}' refused: ${refusedNow}`; log(`spawn-inbox: ${note.lastSendReason}`); return 'undeliverable'; }
       /* The request must still exist at the moment of typing. A hold deleted by hand (or
          retired by a newer message) between attempts was typed anyway — the "re-send from memory". */
@@ -1714,7 +1717,7 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
         /* A resume's prompt is a message too, and so is the task of the spawn it may fall back to (core/busText). */
-        const refusal = busTextRefusal(prompt);
+        const refusal = firstPromptRefusal(prompt, busPlugins);
         if (refusal) { releaseRequest(held, true, `resume '${name}' refused, no session was started: ${refusal}`); return; }
         if (sid) {
           let advisorModel: string | undefined;
@@ -1750,7 +1753,7 @@ export function activate(context: vscode.ExtensionContext): void {
           log(`spawn-inbox: '${name}' already running — revealed`);
           releaseRequest(held, false); return;
         }
-        const refusal = busTextRefusal(task);   // a task is a message too (core/busText)
+        const refusal = firstPromptRefusal(task, busPlugins);   // a task is a message too (core/busText)
         if (refusal) { releaseRequest(held, true, `spawn '${name}' refused, no session was started: ${refusal}`); return; }
         const wm = workerModel();
         if (!wm) return;
