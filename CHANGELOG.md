@@ -17,7 +17,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **A Remote Control reconnect is no longer reported as undelivered** (The-AIOS/aios-app#288). Claude Code 2.1.347 and later writes no transcript record for `/remote-control`, so a reconnect sent through the spawn inbox was marked undelivered 30 minutes later although it had worked. A bare `/remote-control` now counts as delivered once Claude Code's session registry shows Remote Control attached. A reconnect for a session that is already attached again ends without typing, so it no longer opens the Remote Control panel. A `/remote-control` with text after it is a message to Claude, and is delivered like any other.
 - **A message to a name that two running sessions share is typed into neither.** It is reported as undelivered, in the same words as the AIOS App, and says so when it had already been typed once.
-- **A message sent over the session bus always arrives as a message, never as a shell command.**
+- **A message sent over the session bus is typed as a message, never as a shell command.** The session bus carries messages and the AIOS's own commands; other slash commands are refused, and the sender is told.
 
 ## [0.6.0] — 2026-12-15
 

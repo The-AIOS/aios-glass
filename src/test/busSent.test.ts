@@ -33,7 +33,7 @@ test('contract 4: Glass dead-letters a contract-4 field it cannot honour, naming
   assert.match(runner, /flag \+= `\$\{spawnOption\('effort', typedShell\(\)\)\} \$\{opts\.effort\} `;/);
   assert.match(runner, /flag \+= `\$\{spawnOption\('advisor', typedShell\(\)\)\} \$\{shellQuote\(opts\.advisorModel\)\} `;/);
   assert.doesNotMatch(runner, /frontier\|judgment|judgment\|scale/, 'no rung list of its own: resolve-tier decides (aios-app#230, workerModel.test.ts)');
-  assert.equal((ext.match(/await deliverSend\(name, prompt, from(, held)?\);/g) || []).length, 2, 'send and live resume both carry from');
+  assert.equal((ext.match(/await deliverSend\(name, prompt, from, held, note\);/g) || []).length, 2, 'send and live resume both carry from, and each keeps its own reason');
 });
 
 test('send queue: Glass waits for the next idle, in order, nothing lost (#266), aged — and verifies from the first type', () => {
