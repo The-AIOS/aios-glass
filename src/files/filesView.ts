@@ -15,6 +15,7 @@ import { plainTerminalEnv } from '../core/terminalEnv';
 import {
   SortMode, FolderSortMap, FOLDER_SORT_KEY, MASTER_SORT_KEY,
   normalizeSortMode, setFolderSort, sortEntries, resolveSort,
+  smallDrive,
 } from './sort';
 
 /**
@@ -288,9 +289,11 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
   private isAllowed(target: string): boolean {
     let real = target;
     try { real = fs.realpathSync(target); } catch { /* may not exist yet */ }
+    real = smallDrive(real);
     return this.places().some((pl) => {
       let root = pl.path;
       try { root = fs.realpathSync(pl.path); } catch { /* keep */ }
+      root = smallDrive(root);
       return real === root || real.startsWith(root + path.sep);
     });
   }
