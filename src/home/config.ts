@@ -162,6 +162,14 @@ export function rotationSetting(): RotationSetting | null {
   return accountsCache.rotation;
 }
 
+/** What the usage-limit rule needs (#90), asked of the framework now. An answer that failed, or an older framework, reads as
+ *  "not said" (`rotationEnabled: null`), and then nothing is switched. */
+export async function rotationRuleNow(): Promise<{ rows: AccountRow[]; rotationEnabled: boolean | null; pausedUntil: number | null }> {
+  await refreshAccounts();
+  const c = accountsCache, said = frameworkHasAvailability() && !c.error;
+  return { rows: said ? c.rows : [], rotationEnabled: said && c.rotation ? c.rotation.enabled.value : null, pausedUntil: said && c.rule ? c.rule.pausedUntil : null };
+}
+
 /** Change it through the framework's own command; Glass writes nothing itself. The swap button follows at once. */
 export function setRotation(change: RotationChange): Promise<{ ok: boolean; setting: RotationSetting | null; message: string }> {
   const cur = frameworkHasAvailability() ? accountsCache.rotation : null;

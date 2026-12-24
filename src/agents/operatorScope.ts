@@ -23,7 +23,7 @@ import { swallow } from '../log';
 let cache: { at: number; key: string; scope: SessionScope } | undefined;
 
 /** Session ids whose process descends from the shell of a terminal of this window. */
-async function sessionsInMyTabs(all: readonly RunningAgent[]): Promise<Set<string>> {
+export async function sessionsInMyTabs(all: readonly RunningAgent[]): Promise<Set<string>> {
   if (!all.length || !vscode.window.terminals.length) return new Set();
   const shells = new Set((await Promise.all(vscode.window.terminals.map((t) => t.processId))).filter((p): p is number => !!p));
   if (!shells.size) return new Set();

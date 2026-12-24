@@ -1088,31 +1088,42 @@ export async function launchClaude(subcommand: string): Promise<void> {
  * shows the swap banner for its TTL. Nothing restarts; in-session work continues.
  */
 export async function launchAccountSwap(email: string): Promise<void> {
+  const r = await swapAccount(email, 'manual (AIOS Glass)');
+  if (r.ok) { vscode.window.setStatusBarMessage(`$(arrow-swap) Swapped to ${email}`, 5000); return; }
+  void vscode.window.showWarningMessage(r.missing === 'framework' ? t('AIOS Glass: framework path not found — cannot swap account.')
+    : r.missing === 'bash' ? t('AIOS Glass: Git Bash not found — install Git for Windows to switch accounts.')
+    : `${t('AIOS Glass: account swap failed —')} ${(r.message ?? '').slice(0, 160)}`);
+}
+
+/** The framework's answer when another switch holds its lock: nothing was changed (claude-identity.sh SEAT_BUSY). */
+const SEAT_BUSY = 75;
+
+/** The switch itself, which tells the operator nothing: the caller does. `reason` goes into the statusline's banner marker. */
+export async function swapAccount(email: string, reason: string): Promise<{ ok: boolean; busy?: boolean; missing?: 'framework' | 'bash'; message?: string }> {
   const root = frameworkRoot();
-  if (!root) { void vscode.window.showWarningMessage(t('AIOS Glass: framework path not found — cannot swap account.')); return; }
+  if (!root) return { ok: false, missing: 'framework', message: 'framework path not found' };
   const script = path.join(root, 'hooks', 'claude-identity', 'claude-identity.sh');
   const claudeJson = claudeJsonPath();
   const readAccount = (): string => {
     try { return JSON.parse(fs.readFileSync(claudeJson, 'utf8'))?.oauthAccount?.emailAddress || ''; } catch { return ''; }
   };
   const fromEmail = readAccount(); // outgoing account, for the statusline banner
+  const bash = resolveBash();   // Git Bash on Windows, never WSL's launcher (review, 0.5.14)
+  if (!bash) return { ok: false, missing: 'bash', message: 'Git Bash not found' };
   return new Promise((resolve) => {
-    const bash = resolveBash();   // Git Bash on Windows, never WSL's launcher (review, 0.5.14)
-    if (!bash) { void vscode.window.showWarningMessage(t('AIOS Glass: Git Bash not found — install Git for Windows to switch accounts.')); return resolve(); }
     execFile(bash, [script, 'switch', email], { timeout: 20000, windowsHide: true }, (err, _out, stderr) => {
-      if (err) { void vscode.window.showWarningMessage(`${t('AIOS Glass: account swap failed —')} ${(stderr || err.message).slice(0, 160)}`); return resolve(); }
+      if (err) return resolve({ ok: false, busy: (err as { code?: unknown }).code === SEAT_BUSY, message: stderr || err.message });
       // The manual `switch` only logs; write the swap-notification marker the
       // statusline (context-monitor.py) reads, so the swap banner shows for its
       // TTL — exactly what the autopilot (_watch.py) does after its swaps.
       try {
         fs.writeFileSync(
           swapMarkerPath(),
-          JSON.stringify({ from: fromEmail, to: readAccount() || email, ts: Math.floor(Date.now() / 1000), reason: 'manual (AIOS Glass)' })
+          JSON.stringify({ from: fromEmail, to: readAccount() || email, ts: Math.floor(Date.now() / 1000), reason })
         );
       } catch { /* banner is best-effort */ }
-      vscode.window.setStatusBarMessage(`$(arrow-swap) Swapped to ${email}`, 5000);
       accountsChanged();   // the cached answer still names the old seat as active
-      resolve();
+      resolve({ ok: true });
     });
   });
 }
