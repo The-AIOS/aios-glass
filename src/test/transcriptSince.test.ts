@@ -55,7 +55,7 @@ test('the send path never reads the whole transcript, never re-types on "cannot 
   assert.match(send, /const now = count\(tx, needle\);\s*if \(now === null\) return finishUnverifiable\(\);/,
     'the verify poll exits on null without typing again');
   assert.match(send, /return 'unverified';/);
-  const typeAt = send.indexOf('await sendToSession(name, text, decision.pid)');
+  const typeAt = send.indexOf('await sendToSession(name, text, decision.pid, gate)');
   const guard = send.lastIndexOf('if (heldPath && !fs.existsSync(heldPath))', typeAt);
   assert.ok(guard > 0 && typeAt - guard < 400, 'the request file is checked right before every type');
 });

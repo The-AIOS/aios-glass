@@ -2,7 +2,7 @@
   "name": "aios-glass",
   "displayName": "AIOS Glass",
   "description": "A friendly glass layer over the AIOS — run rituals, browse agents, manage spaces, all from inside Antigravity. Glass, not engine.",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "the-aios",
   "license": "GPL-2.0-or-later",
   "repository": {
@@ -649,7 +649,8 @@
     "test": "npm run compile && node --test out/test/*.test.js"
   },
   "dependencies": {
-    "@the-aios/surface-core": "0.1.0"
+    "@the-aios/surface-core": "0.1.1",
+    "@xterm/headless": "6.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.x",

@@ -6,6 +6,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.1]
+
+> **Your unsent text stays yours, and a session that stops on the usage limit goes on with your next account.** Alongside the AIOS App 0.22.0 and framework v0.8.28. Open VSX updates Glass for you.
+
+### Added
+- **When a session stops on Claude Code's usage limit, Glass switches to your next available account and tells the session to continue** (#90). It does this for the sessions in this window's terminals, and each one gets one `continue`, also when something else changed the account. A session you prompted again yourself gets none, and neither does a session without a name. Glass follows your rotation setting: if rotation is off or paused, or an account changed in the last 15 minutes, it switches nothing. If no other account is available, it says so, with the time the limit resets. The same words in a reply or in a file trigger nothing.
+
+### Changed
+- **A message from another session waits for as long as your session's input box holds text you haven't sent** (The-AIOS/aios-app#433), and your text stays as it is. Once the box is empty, the message goes in. After 24 hours it is no longer sent: it is kept as not delivered, with the reason. Claude Code's own grey suggestion doesn't count as your text.
+  - Glass can't always see the input box: after a window reload, in an editor older than VS Code 1.93, or with shell integration off. There, a message waits only while you are at that terminal, for three minutes at most. Then it is typed, even if the box holds text you haven't sent.
+- **Agents can handle is about today** (#101). The number on the button, the list behind it and the 🚀 mark read today's note only. With no note for today, the number is 0 and nothing starts.
+- A spawn request's `advisor` field is still accepted and has no effect (#96).
+
+### Fixed
+- **On Windows, the Files view works in subfolders** (#100, #105). A folder's sort order reaches the folders inside it, search matches names and shows the folders above each match, a changed file gets its Git colour without closing its folder, and the view opens down to the file you have open. The left arrow goes to the parent folder, and a refresh keeps your folders open.
+- **A replaced message is archived with the name of the message that replaced it** (#99), also when two are replaced at the same moment.
+
 ## [0.7.0]
 
 > **Your own settings decide where Glass finds the framework and how it starts Claude Code, and a Remote Control reconnect is no longer reported as undelivered.** Alongside the AIOS App 0.21.0 and framework v0.8.27. Open VSX updates Glass for you.

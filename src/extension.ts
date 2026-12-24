@@ -1,4 +1,3 @@
-import { settingsToFile } from './bus/advisorFile';
 import { sweepHandoffDirs } from './bus/handoffDir';
 import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS, batchedName, batchedBody, BATCHED_SUFFIX, ARCHIVE_MODE } from '@the-aios/surface-core/supersede';
 import { sessionKey } from '@the-aios/surface-core/nameMatch';
@@ -7,7 +6,7 @@ import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtO
 import { buildInboxReadme, shouldWrite as shouldWriteReadme } from '@the-aios/surface-core/inboxReadme';
 import { cleanFrom } from '@the-aios/surface-core/contract4';
 import { normalizeVerb as normalizeVerbQ } from '@the-aios/surface-core/busVerbs';
-import { contract4Fields, contract4LaunchArgs, advisorModelFor } from '@the-aios/surface-core/contract4';
+import { contract4Fields, contract4LaunchArgs } from '@the-aios/surface-core/contract4';
 import { recordTyped } from './bus/busSent';
 import { TranscriptSince } from './bus/transcriptSince';
 import { unsupportedFieldReason, appPreferredGroup } from './bus/unsupportedFields';
@@ -16,7 +15,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
-import { runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
+import { claudeBin, runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, swapAccount, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
 import { normalizeVerb } from '@the-aios/surface-core/busVerbs';
 import { parsePresenceRecord, presenceVerdict, mayRetract } from '@the-aios/surface-core/presence';
 import { addSessionNote, getSessionNotes, deleteSessionNote } from './agents/sessionNotes';
@@ -37,9 +36,10 @@ import { Agent, discoverAgents, iconForAgent } from './agents/agents';
 import { Capability, skillsPicker, discoverSkills } from './capabilities/capabilities';
 import { companyAction, collaborateAction } from './spaces/spacesActions';
 import { openConfigMenu } from './home/configMenu';
-import { TERMINAL_OPTIONS, setTerminalMode, syncGlassToWorkbench, themePref } from './home/config';
+import { TERMINAL_OPTIONS, setTerminalMode, syncGlassToWorkbench, themePref, currentAnthropicAccount, rotationRuleNow } from './home/config';
 import { createCustom, CreateKind, CREATE_KINDS } from './create/create';
-import { listRunningAgents, listOperatorSessions } from './agents/running';
+import { listRunningAgents, listOperatorSessions, isOperatorSession, type RunningAgent } from './agents/running';
+import { LimitFollower, LIMIT_TICK_MS, limitText, writeResume } from './agents/limitRotate';
 import { claudeConfigDir, claudeDirForDocs } from './agents/claudeDir';
 import { createAttentionBar } from './agents/attentionBar';
 import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HOLD_SUFFIX,
@@ -49,13 +49,16 @@ import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HO
 import { byteLength, needsPointer } from '@the-aios/surface-core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
-import { initOperatorScope } from './agents/operatorScope';
+import { initOperatorScope, sessionsInMyTabs } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
 import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
 import { aiosPlugins, typedTextRefusal, firstPromptRefusal } from './core/busText';
 import { ambiguousReason, ambiguousAfterTypedReason } from '@the-aios/surface-core/nameResolve';
+import { landedBeforeRetype } from '@the-aios/surface-core/sendGuards';
+import { sendGate } from './core/sendGate';
+import { lookAtBox, watchBoxes } from './bus/boxWatch';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -120,6 +123,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const version = (context.extension.packageJSON as { version?: string }).version ?? '?';
   log(`AIOS Glass ${version} activated. This channel records ACTION FAILURES (a click that did nothing, a failed launch, a state write error). Nothing below this line = everything is healthy.`);
   noticeWorkspaceUserOnlySettings();   // #89
+  watchBoxes(context, claudeBin);   // aios-app#433: before any session starts, or its first output is missed
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source
@@ -412,7 +416,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (typeof email === 'string' && email) return launchAccountSwap(email);
     }),
 
-    // Spawn the agents the latest daily note suggests under "Agents can handle".
+    // Spawn the agents today's note suggests under "Agents can handle".
     vscode.commands.registerCommand('aios.goWithAgents', () => goWithAgents()),
     vscode.commands.registerCommand('aios.closeAll', () => closeAll()),
 
@@ -985,8 +989,7 @@ export function activate(context: vscode.ExtensionContext): void {
   /** The plugins whose commands the bus passes on (core/busText), read when one is met. From the folder the operator's own
    *  settings name, never the open workspace that frameworkRoot() falls back to. */
   const busPlugins = (): string[] => aiosPlugins(frameworkPathAsWritten());
-  type SendNote = { lastSendReason: string };   // one per request: two sends can end in the same moment, and each dead letter names its own reason
-  let lastSupersededBy = '';
+  type SendNote = { lastSendReason: string; supersededBy: string };   // one per request: two sends can end in the same moment, and each names its own reason and the message that replaced it
   /* `releases` was a parameter here purely to feed decideAfterVerifyMiss. That branch is gone
      (an already-typed message must never be handed on), so the parameter is gone too — a
      parameter nothing reads is a claim that something does. The sibling handoff still exists,
@@ -1028,6 +1031,27 @@ export function activate(context: vscode.ExtensionContext): void {
     let replaceRefusalLogged = false;   // #266: said once per send
     const MAX_HOLD_MS = TIMINGS.MAX_HOLD_MS;   // protocol value — verification budget AFTER the first type
     const myKey = heldPath ? path.basename(heldPath) : '';
+    let typed: { text: string; at: number } | undefined;   // what this send last typed, and when
+    let holdSince: number | undefined; let holdSaid = '';
+    const gate = async (term: vscode.Terminal): Promise<'type' | 'enter' | 'hold'> => {
+      const look = await lookAtBox(term);
+      const g = sendGate({ look, typed, present: vscode.window.state.focused && vscode.window.activeTerminal === term, holdSince, now: Date.now() });
+      holdSince = g.holdSince;
+      const why = g.do !== 'hold' ? '' : g.why === 'box' ? 'its input box holds text that was not sent; the message waits until the box is empty (up to 24 h)' : 'you are at its terminal; the message waits up to 3 min';
+      if (why && why !== holdSaid) log(`spawn-inbox: send → '${name}' waits: ${why}`);
+      if (why) holdSaid = why;
+      return g.do;
+    };
+    const gaveUp = (): boolean => {
+      const waited = Date.now() - (firstTypedAt || myQueuedAt);
+      if (waited < (firstTypedAt ? TIMINGS.MAX_HOLD_MS : TIMINGS.QUEUE_CEILING_MS)) return false;
+      note.lastSendReason = `the input box of '${name}' still held text that was not sent when this message's waiting time ran out (${Math.round(waited / 60000)} min), so it was not typed${firstTypedAt ? ' again' : ''}`;
+      log(`spawn-inbox: send → '${name}' NOT DELIVERED — ${note.lastSendReason}`);
+      return true;
+    };
+    /* After a first type: has it arrived meanwhile? Asked before every wait and before every re-type, so a message that landed
+       late ends as delivered, whatever the box holds by then. */
+    let arrived: () => SendOutcome | undefined = () => undefined;
     let myQueuedAt = started;
     let myReplaces: string | undefined; let myBatchable = false;   // #266, read from the request itself
     try {
@@ -1107,7 +1131,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!firstTypedAt && myKey) {
         const turn = queueTurn(me(), heldSends());
         if (turn.do === 'superseded') {
-          lastSupersededBy = turn.by;
+          note.supersededBy = turn.by;
           log(`spawn-inbox: send → '${name}' SUPERSEDED by a newer message from '${sendFrom}' (${turn.by}) — not delivering the older one`);
           return 'superseded';
         }
@@ -1130,13 +1154,19 @@ export function activate(context: vscode.ExtensionContext): void {
       /* A hold that vanished before its first type was retired by a newer message (above, on either
          surface) — it must not be delivered. */
       if (myKey && !firstTypedAt && heldPath && !fs.existsSync(heldPath)) return 'superseded';
+      const landed = arrived();
+      if (landed) return landed;
       // deliver — but if the target's terminal isn't in THIS window, a sibling window may
       // hold it: report that distinctly so the caller can hand the request back instead of
       // condemning a message another window could have delivered.
-      if (!(await findAgentTerminal(name, decision.pid, 'locate'))) {   // types nothing: the cached table (sendToSession reads fresh)
+      const term = await findAgentTerminal(name, decision.pid, 'locate');   // types nothing: the cached table (sendToSession reads fresh)
+      if (!term) {
         log(`spawn-inbox: '${name}' is live but its terminal isn't in this window`);
         return 'no-terminal';
       }
+      /* aios-app#433: nothing is typed onto text that was not sent. Asked here, before a batch is taken, and again right before
+         typing (sendToSession). The only end to the wait is the queue's own limit; after a first type, the verify budget. */
+      if ((await gate(term)) === 'hold') { if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
       // Resolve the transcript and take a BASELINE count BEFORE delivering. Presence is
       // not evidence: on a sibling handoff or an adopted hold the marker is already in the
       // transcript from the earlier attempt, and one delivery can produce several
@@ -1208,17 +1238,28 @@ export function activate(context: vscode.ExtensionContext): void {
       /* The text exactly as it will be typed: stamped, merged with others, or a line naming its file. */
       const refusedNow = typedTextRefusal(text, text, busPlugins);
       if (refusedNow) { note.lastSendReason = `send to '${name}' refused: ${refusedNow}`; log(`spawn-inbox: ${note.lastSendReason}`); return 'undeliverable'; }
+      /* The wait above can be long: an earlier type may have arrived meanwhile, and is never typed twice. */
+      const landedNow = arrived();
+      if (landedNow) return landedNow;
       /* The request must still exist at the moment of typing. A hold deleted by hand (or
          retired by a newer message) between attempts was typed anyway — the "re-send from memory". */
       if (heldPath && !fs.existsSync(heldPath)) {
         log(`spawn-inbox: send → '${name}' — its request file is gone, not typing`);
         return 'gone';
       }
+      recordTyped(text, name, 'send', sendFrom);   // before typing, so the label can never lose the race
+      if ((await sendToSession(name, text, decision.pid, gate)) === 'held') { const late = arrived(); if (late) return late; if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
       attempts++;
       if (!firstTypedAt) firstTypedAt = Date.now();
-      recordTyped(text, name, 'send', sendFrom);   // before typing, so the label can never lose the race
-      await sendToSession(name, text, decision.pid);
+      typed = { text, at: Date.now() };
       const needle = safeNeedle(text);
+      arrived = () => {
+        const late = count(tx, needle);
+        if (late === null) return finishUnverifiable();
+        if (!landedBeforeRetype(true, before, late)) return undefined;
+        log(`spawn-inbox: send → '${name}' delivered + VERIFIED (it had arrived late; not typed again) ✓`);
+        return 'verified';
+      };
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
         await sleep(1500);
@@ -1389,15 +1430,15 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch { /* no archive */ }
     return taken;
   };
-  const archiveSuperseded = (held: string, by?: string): void => {
+  const archiveSuperseded = (held: string, by: string): void => {
     if (!fs.existsSync(held)) return;   // already retired by the message that replaced it
     try {
       const dir = path.join(spawnInboxDir, '_archive');
       fs.mkdirSync(dir, { recursive: true });
       const dest = path.join(dir, supersededName(path.basename(held)));
-      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by ?? lastSupersededBy, MY_SURFACE, Date.now(), writtenName(path.basename(held))), null, 2) + '\n', { mode: ARCHIVE_MODE });
+      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by, MY_SURFACE, Date.now(), writtenName(path.basename(held))), null, 2) + '\n', { mode: ARCHIVE_MODE });
       fs.unlinkSync(held);
-      log(`spawn-inbox: archived ${path.basename(dest)} — superseded by ${by ?? (lastSupersededBy || 'a newer message')}`);
+      log(`spawn-inbox: archived ${path.basename(dest)} — superseded by ${by || 'a newer message'}`);
       for (const n of fs.readdirSync(dir)) {
         if (!n.endsWith(SUPERSEDED_SUFFIX)) continue;
         try { if (Date.now() - fs.statSync(path.join(dir, n)).mtimeMs > SUPERSEDED_KEEP_MS) fs.unlinkSync(path.join(dir, n)); } catch { /* gone */ }
@@ -1647,12 +1688,10 @@ export function activate(context: vscode.ExtensionContext): void {
     if (group && typeof (req as Record<string, unknown>).surface !== 'string' && appSurfaceAlive() && releaseToSibling(held)) { return; }
     if (group) log(`spawn-inbox: ${action} '${name}' — group '${group}' NOT applied: this surface has no tab groups`);
     const from = c4.from;
-    /* Glass spawns through canonical's `spawn` wrapper, which takes --effort/--advisor only from
-       its v0.8.9. Until then a spawn that asks for them is refused and says why —
-       a worker started without the effort it was asked for is the quiet failure. */
-    /* Contract 4 on a spawn goes through the wrapper's --effort / --advisor (canonical v0.8.9), the
-       same fields the App honours: both surfaces now launch the same worker for one request. */
-    const c4Launch = { effort: c4.effort, advisorModel: advisorModelFor(c4.advisor, c4.advisorRung) };
+    /* Contract 4 on a spawn goes through the wrapper's --effort (canonical v0.8.9), as in the App. `advisor` is still accepted
+       and has no effect: Claude Code retires it (aios-glass#96). */
+    const c4Launch = { effort: c4.effort };
+    if (c4.advisorIgnored) log(`spawn-inbox: ${action} '${name}': its "advisor" field has no effect`);
     try {
       if (action === 'kill') {
         // disposeAgentTerminal = the NON-interactive "kill now": dispose the worker's terminal
@@ -1677,10 +1716,10 @@ export function activate(context: vscode.ExtensionContext): void {
           catch { return 0; }
         })();
         const spent = raw;
-        const note: SendNote = { lastSendReason: '' };
+        const note: SendNote = { lastSendReason: '', supersededBy: '' };
         const outcome = await deliverSend(name, prompt, from, held, note);
         if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
-        else if (outcome === 'superseded') { archiveSuperseded(held); }
+        else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy); }
         else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
         else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back; another window may take it */ }
         else {
@@ -1696,14 +1735,14 @@ export function activate(context: vscode.ExtensionContext): void {
         const live = (await listRunningAgents()).find((a) => a.name === name);
         if (live) {
           await revealAgentTerminal(name, live.pid);
-          log(`spawn-inbox: resume '${name}' — already running, revealing and delivering${c4.effort || c4.advisor ? ' (effort/advisor NOT applied: a running session cannot change them)' : ''}${unsupported ? ' (cwd/addDirs NOT applied: a running session cannot change them)' : ''}`);
+          log(`spawn-inbox: resume '${name}' — already running, revealing and delivering${c4.effort ? ' (effort NOT applied: a running session cannot change it)' : ''}${unsupported ? ' (cwd/addDirs NOT applied: a running session cannot change them)' : ''}`);
           if (!prompt) { releaseRequest(held, false); return; }
           /* Through the queue, like a send (review should-fix 11): passing the held file is what
              makes it wait its turn, be superseded by a newer correction, and carry its age. */
-          const note: SendNote = { lastSendReason: '' };
+          const note: SendNote = { lastSendReason: '', supersededBy: '' };
           const outcome = await deliverSend(name, prompt, from, held, note);
           if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
-          else if (outcome === 'superseded') { archiveSuperseded(held); }
+          else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy); }
           else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
           else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back */ }
           else { releaseRequest(held, true, note.lastSendReason || 'delivery not verified — re-drop it or paste it manually'); }
@@ -1720,11 +1759,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const refusal = firstPromptRefusal(prompt, busPlugins);
         if (refusal) { releaseRequest(held, true, `resume '${name}' refused, no session was started: ${refusal}`); return; }
         if (sid) {
-          let advisorModel: string | undefined;
-          if (c4.advisor) {
-            advisorModel = advisorModelFor(c4.advisor, c4.advisorRung);   // the contract's rung table, never resolve-tier
-          }
-          await launchResumeSession(name, sid, prompt, true, settingsToFile(contract4LaunchArgs({ effort: c4.effort, advisorModel })), from);
+          await launchResumeSession(name, sid, prompt, true, contract4LaunchArgs({ effort: c4.effort }), from);
           releaseRequest(held, false);
           return;
         }
@@ -1813,6 +1848,17 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch { /* inbox gone */ }
   }, 5 * 60 * 1000);
   context.subscriptions.push({ dispose: () => clearInterval(holdSweep) });
+  /* #90: a session of this window that stops on the usage limit (agents/limitRotate). */
+  const limits = new LimitFollower<RunningAgent>({
+    sessions: async () => (await listRunningAgents()).filter(isOperatorSession), inThisWindow: sessionsInMyTabs, account: currentAnthropicAccount, transcript: transcriptFor, rule: rotationRuleNow,
+    swapLog: () => { try { return fs.readFileSync(path.join(claudeConfigDir(), 'swap-log.jsonl'), 'utf8'); } catch { return ''; } },
+    switchTo: (email) => swapAccount(email, 'usage limit (AIOS Glass)'),
+    resume: (name) => writeResume(spawnInboxDir, name),
+    tell: (n) => { const text = limitText(n, t); void (n.say === 'switched' || n.say === 'changed' ? vscode.window.showInformationMessage(text) : vscode.window.showWarningMessage(text)); },
+    log,
+  });
+  const limitTimer = setInterval(() => { void limits.tick().catch((e: unknown) => swallow('usage limit', e)); }, LIMIT_TICK_MS);
+  context.subscriptions.push({ dispose: () => clearInterval(limitTimer) });
   /* And the waiting `*.json` themselves, every minute (The-AIOS/aios-app#218). A request Glass
      skips because it is addressed to another surface sends no further file event, so without this
      nothing asks `claimVerdict` again and its `retire` is never reached. Same consume as the
