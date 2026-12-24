@@ -12,7 +12,7 @@ test('Glass records send / spawn / resume text before it types, and only for the
   const runner = fs.readFileSync(path.join(ROOT, 'src', 'rituals', 'runner.ts'), 'utf8');
   assert.match(ext, /recordTyped\(text, name, 'send', sendFrom\);[^\n]*\n\s*if \(\(await sendToSession\(name, text, decision\.pid, gate\)\) === 'held'\)/);
   assert.equal((ext.match(/bus: true/g) || []).length, 2, 'both bus spawn paths (spawn, resume-fallback) are marked');
-  assert.match(ext, /await launchResumeSession\(name, sid, prompt, true, settingsToFile\(contract4LaunchArgs\(\{ effort: c4\.effort, advisorModel \}\)\), from\);/, 'the advisor goes as a settings FILE');
+  assert.match(ext, /await launchResumeSession\(name, sid, prompt, true, contract4LaunchArgs\(\{ effort: c4\.effort \}\), from\);/);
   assert.match(runner, /if \(opts\?\.bus && inlineTask\) recordTyped\(inlineTask, name, 'spawn'\);\s*return runNew\(/);
   assert.match(runner, /if \(bus && inline\) recordTyped\(inline, name, 'resume', from\);/);
 });
@@ -27,11 +27,12 @@ test('the Glass recorder writes what the App recorder writes (one format, two su
 test('contract 4: Glass dead-letters a contract-4 field it cannot honour, naming why', () => {
   const ext = fs.readFileSync(path.join(ROOT, 'src', 'extension.ts'), 'utf8');
   assert.match(ext, /const c4 = contract4Fields\(req as Record<string, unknown>, action\);\s*if \(!c4\.accept\) \{/);
-  assert.match(ext, /const c4Launch = \{ effort: c4\.effort, advisorModel: advisorModelFor\(c4\.advisor, c4\.advisorRung\) \};/, 'a spawn honours effort/advisor, like the App (should-fix 9)');
+  assert.match(ext, /const c4Launch = \{ effort: c4\.effort \};/, 'a spawn honours effort, like the App (should-fix 9)');
+  assert.match(ext, /if \(c4\.advisorIgnored\) log\(/, 'an advisor is accepted, has no effect, and is said (aios-glass#96)');
   const runner = fs.readFileSync(path.join(ROOT, 'src', 'rituals', 'runner.ts'), 'utf8');
-  /* Spelled for the terminal's dialect: -Effort / -Advisor in PowerShell (aios-glass#58, spawnShell.test.ts). */
+  /* Spelled for the terminal's dialect: -Effort in PowerShell (aios-glass#58, spawnShell.test.ts). */
   assert.match(runner, /flag \+= `\$\{spawnOption\('effort', typedShell\(\)\)\} \$\{opts\.effort\} `;/);
-  assert.match(runner, /flag \+= `\$\{spawnOption\('advisor', typedShell\(\)\)\} \$\{shellQuote\(opts\.advisorModel\)\} `;/);
+  assert.doesNotMatch(runner, /advisor/i);
   assert.doesNotMatch(runner, /frontier\|judgment|judgment\|scale/, 'no rung list of its own: resolve-tier decides (aios-app#230, workerModel.test.ts)');
   assert.equal((ext.match(/await deliverSend\(name, prompt, from, held, note\);/g) || []).length, 2, 'send and live resume both carry from, and each keeps its own reason');
 });

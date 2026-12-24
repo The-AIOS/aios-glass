@@ -1,4 +1,3 @@
-import { settingsToFile } from './bus/advisorFile';
 import { sweepHandoffDirs } from './bus/handoffDir';
 import { supersededName, supersededBody, SUPERSEDED_SUFFIX, SUPERSEDED_KEEP_MS, batchedName, batchedBody, BATCHED_SUFFIX, ARCHIVE_MODE } from '@the-aios/surface-core/supersede';
 import { sessionKey } from '@the-aios/surface-core/nameMatch';
@@ -7,7 +6,7 @@ import { queueTurn, stampAge, parseClaim as parseClaimQ, withQueuedAt, queuedAtO
 import { buildInboxReadme, shouldWrite as shouldWriteReadme } from '@the-aios/surface-core/inboxReadme';
 import { cleanFrom } from '@the-aios/surface-core/contract4';
 import { normalizeVerb as normalizeVerbQ } from '@the-aios/surface-core/busVerbs';
-import { contract4Fields, contract4LaunchArgs, advisorModelFor } from '@the-aios/surface-core/contract4';
+import { contract4Fields, contract4LaunchArgs } from '@the-aios/surface-core/contract4';
 import { recordTyped } from './bus/busSent';
 import { TranscriptSince } from './bus/transcriptSince';
 import { unsupportedFieldReason, appPreferredGroup } from './bus/unsupportedFields';
@@ -1679,12 +1678,10 @@ export function activate(context: vscode.ExtensionContext): void {
     if (group && typeof (req as Record<string, unknown>).surface !== 'string' && appSurfaceAlive() && releaseToSibling(held)) { return; }
     if (group) log(`spawn-inbox: ${action} '${name}' — group '${group}' NOT applied: this surface has no tab groups`);
     const from = c4.from;
-    /* Glass spawns through canonical's `spawn` wrapper, which takes --effort/--advisor only from
-       its v0.8.9. Until then a spawn that asks for them is refused and says why —
-       a worker started without the effort it was asked for is the quiet failure. */
-    /* Contract 4 on a spawn goes through the wrapper's --effort / --advisor (canonical v0.8.9), the
-       same fields the App honours: both surfaces now launch the same worker for one request. */
-    const c4Launch = { effort: c4.effort, advisorModel: advisorModelFor(c4.advisor, c4.advisorRung) };
+    /* Contract 4 on a spawn goes through the wrapper's --effort (canonical v0.8.9), as in the App. `advisor` is still accepted
+       and has no effect: Claude Code retires it (aios-glass#96). */
+    const c4Launch = { effort: c4.effort };
+    if (c4.advisorIgnored) log(`spawn-inbox: ${action} '${name}': its "advisor" field has no effect`);
     try {
       if (action === 'kill') {
         // disposeAgentTerminal = the NON-interactive "kill now": dispose the worker's terminal
@@ -1728,7 +1725,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const live = (await listRunningAgents()).find((a) => a.name === name);
         if (live) {
           await revealAgentTerminal(name, live.pid);
-          log(`spawn-inbox: resume '${name}' — already running, revealing and delivering${c4.effort || c4.advisor ? ' (effort/advisor NOT applied: a running session cannot change them)' : ''}${unsupported ? ' (cwd/addDirs NOT applied: a running session cannot change them)' : ''}`);
+          log(`spawn-inbox: resume '${name}' — already running, revealing and delivering${c4.effort ? ' (effort NOT applied: a running session cannot change it)' : ''}${unsupported ? ' (cwd/addDirs NOT applied: a running session cannot change them)' : ''}`);
           if (!prompt) { releaseRequest(held, false); return; }
           /* Through the queue, like a send (review should-fix 11): passing the held file is what
              makes it wait its turn, be superseded by a newer correction, and carry its age. */
@@ -1752,11 +1749,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const refusal = firstPromptRefusal(prompt, busPlugins);
         if (refusal) { releaseRequest(held, true, `resume '${name}' refused, no session was started: ${refusal}`); return; }
         if (sid) {
-          let advisorModel: string | undefined;
-          if (c4.advisor) {
-            advisorModel = advisorModelFor(c4.advisor, c4.advisorRung);   // the contract's rung table, never resolve-tier
-          }
-          await launchResumeSession(name, sid, prompt, true, settingsToFile(contract4LaunchArgs({ effort: c4.effort, advisorModel })), from);
+          await launchResumeSession(name, sid, prompt, true, contract4LaunchArgs({ effort: c4.effort }), from);
           releaseRequest(held, false);
           return;
         }
