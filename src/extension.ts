@@ -28,7 +28,8 @@ import { runReports } from './tasks/reports';
 import { goWithAgents } from './tasks/goWithAgents';
 import { closeAll } from './tasks/closeAll';
 import { primaryName, contextDir, ContextKind } from './home/vault';
-import { AiosCommand, resolveCommandsDir, discoverCommands } from './aios/commands';
+import { AiosCommand, resolveCommandsDir, discoverCommands, configuredFrameworkPath } from './aios/commands';
+import { mentionsSetting, USER_ONLY_SETTINGS } from './aios/frameworkSetting';
 import { HomeViewProvider } from './home/homePanel';
 import { FilesViewProvider } from './files/filesView';
 import { spawnAgentFlow, spawnWorker } from './agents/spawn';
@@ -52,6 +53,9 @@ import { initOperatorScope } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
+import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
+import { aiosPlugins, typedTextRefusal, firstPromptRefusal } from './core/busText';
+import { ambiguousReason, ambiguousAfterTypedReason } from '@the-aios/surface-core/nameResolve';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -90,6 +94,24 @@ function noteWhen(ts: number): string {
 
 const snapshots = new SnapshotFs();
 
+/**
+ * #89: `aiosGlass.frameworkPath` and `aiosGlass.claudeCommand` are machine-scoped, so a workspace's value is ignored
+ * (aios/frameworkSetting). A workspace whose settings still set one gets one notice for it. Read as text from each folder's
+ * `.vscode/settings.json` and the `.code-workspace` file, because VS Code no longer reports the ignored value. Best
+ * effort: an unreadable file says nothing.
+ */
+function noticeWorkspaceUserOnlySettings(): void {
+  const files = (vscode.workspace.workspaceFolders ?? [])
+    .filter((f) => f.uri.scheme === 'file')
+    .map((f) => path.join(f.uri.fsPath, '.vscode', 'settings.json'));
+  const wsFile = vscode.workspace.workspaceFile;
+  if (wsFile && wsFile.scheme === 'file') files.push(wsFile.fsPath);
+  const texts = files.map((f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } });
+  for (const s of USER_ONLY_SETTINGS) {
+    if (texts.some((x) => mentionsSetting(x, s.key))) void vscode.window.showWarningMessage(t(s.notice));
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   sweepHandoffDirs();   // aios#231: handoff folders older than a day
   // Banner so the diagnostics channel is never blank — an empty Output pane
@@ -97,6 +119,7 @@ export function activate(context: vscode.ExtensionContext): void {
   initI18n(context.extensionUri); // host-string translator (popups follow aiosGlass.language)
   const version = (context.extension.packageJSON as { version?: string }).version ?? '?';
   log(`AIOS Glass ${version} activated. This channel records ACTION FAILURES (a click that did nothing, a failed launch, a state write error). Nothing below this line = everything is healthy.`);
+  noticeWorkspaceUserOnlySettings();   // #89
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source
@@ -675,7 +698,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand('aios.setFrameworkPath', async () => {
-      const current = vscode.workspace.getConfiguration('aiosGlass').get<string>('frameworkPath', '~/aios');
+      const current = configuredFrameworkPath();
       const value = await vscode.window.showInputBox({
         title: 'AIOS framework path',
         prompt: 'Folder containing plugins/aios/commands/  (~ is expanded)',
@@ -959,14 +982,21 @@ export function activate(context: vscode.ExtensionContext): void {
      existed (nothing sent, nothing to verify) read identically to one that was typed and lost.
      A dead letter is read by a human hours later and its reason IS the payload; a reason that
      describes the wrong failure sends them hunting for a delivery that never happened. */
-  let lastSendReason = '';
+  /** The plugins whose commands the bus passes on (core/busText), read when one is met. From the folder the operator's own
+   *  settings name, never the open workspace that frameworkRoot() falls back to. */
+  const busPlugins = (): string[] => aiosPlugins(frameworkPathAsWritten());
+  type SendNote = { lastSendReason: string };   // one per request: two sends can end in the same moment, and each dead letter names its own reason
   let lastSupersededBy = '';
   /* `releases` was a parameter here purely to feed decideAfterVerifyMiss. That branch is gone
      (an already-typed message must never be handed on), so the parameter is gone too — a
      parameter nothing reads is a claim that something does. The sibling handoff still exists,
      bounded by `_releases` on the request file, on the 'no-terminal' path. */
-  const deliverSend = async (name: string, prompt: string, sendFrom?: string, heldPath?: string): Promise<SendOutcome> => {
+  const deliverSend = async (name: string, prompt: string, sendFrom: string | undefined, heldPath: string, note: SendNote): Promise<SendOutcome> => {
     const find = async () => (await listRunningAgents()).find((a) => a.name === name);
+    /* Two live sessions with this exact name: neither is "the" target, so nothing is typed and the registry settles
+       nothing (the App's stop, in the same words: @the-aios/surface-core/nameResolve). */
+    const sameName = async () => (await listRunningAgents()).filter((a) => a.name === name);
+    const theOne = async () => { const hits = await sameName(); return hits.length === 1 ? hits[0] : undefined; };
     const started = Date.now();
     let attempts = 0;   // how many times we have actually TYPED into the target
     /* SPILL HERE, before anything computes a needle. The spill first lived in sendToSession —
@@ -976,6 +1006,14 @@ export function activate(context: vscode.ExtensionContext): void {
        session, then a successful delivery reported as undelivered when the hold expired.
        Caught in a dev host; unit tests and smoke were green for all of it.
        Everything below must reason about the text that is actually sent. */
+    /* What the bus may put into a session (core/busText): anything else is refused before it waits its turn. A long or
+       multi-line one is typed as a line naming its file, and the text as typed is checked once more below. */
+    const refusal = typedTextRefusal(prompt, needsPointer(prompt) ? '' : prompt, busPlugins);
+    if (refusal) {
+      note.lastSendReason = `send to '${name}' refused: ${refusal}`;
+      log(`spawn-inbox: ${note.lastSendReason}`);
+      return 'undeliverable';
+    }
     const deliverText = spillIfLong(name, prompt);
     if (deliverText.failed) {
       void vscode.window.showWarningMessage(`AIOS Glass: refusing to send ${byteLength(prompt)} bytes to “${name}” — over the inline limit and the payload file could not be written. Nothing was delivered.`);
@@ -1023,12 +1061,35 @@ export function activate(context: vscode.ExtensionContext): void {
       log(`spawn-inbox: send → '${name}' typed once; its transcript could not be read, so it is not verified and will not be re-typed`);
       return 'unverified';
     };
+    /* #288: a `/remote-control` send is settled by the target's registry entry (core/remoteControl). Before it is typed, a
+       target that has Remote Control again needs nothing, and typing it would open the panel: the request is done, untyped,
+       with no dead letter. After it is typed, Remote Control attached is the proof of delivery, because Claude Code 2.1.347
+       and later writes no transcript record for the command. Checked on every pass, so a held request ends as soon as the
+       registry answers. */
+    const isRc = isRemoteControlSend(prompt);
+    const settledByRegistry = (a: { remoteControl?: true } | undefined): SendOutcome | undefined => {
+      const settle = remoteControlSettle(prompt, !!firstTypedAt, a ? a.remoteControl === true : undefined);
+      if (settle === 'none') return undefined;
+      if (heldPath && !fs.existsSync(heldPath)) return 'gone';   // no longer ours to end
+      log(settle === 'delivered'
+        ? `spawn-inbox: send → '${name}' delivered + VERIFIED in the registry (Remote Control is attached) ✓`
+        : `spawn-inbox: send → '${name}' done without typing: Remote Control is already attached (registry), and typing ${prompt.trim().split(/\s/)[0]} would open its panel`);
+      return 'verified';
+    };
     for (;;) {
+      const named = await sameName();
+      if (named.length > 1) {
+        const names = named.map((a) => a.name);
+        note.lastSendReason = firstTypedAt ? ambiguousAfterTypedReason(name, names) : ambiguousReason(name, names);
+        log(`spawn-inbox: send → '${name}' NOT DELIVERED — ${note.lastSendReason}`);
+        return 'undeliverable';
+      }
+      if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }
       /* A live but busy target is waited on until its next idle (QUEUE_CEILING_MS), not
          30 min; the never-type-into-busy rule is unchanged. */
       const decision = decideSend(await find(), Date.now() - myQueuedAt, TIMINGS.QUEUE_CEILING_MS);   // the ceiling runs from the FIRST queue time
       if (decision.do === 'undeliverable') {
-        lastSendReason = decision.reason;
+        note.lastSendReason = decision.reason;
         log(`spawn-inbox: send → '${name}' NOT DELIVERED — ${decision.reason}`);
         void vscode.window.showWarningMessage(`AIOS Glass: message to “${name}” not delivered — ${decision.reason}. The request is kept on disk as .undelivered.`);
         return 'undeliverable';
@@ -1109,9 +1170,9 @@ export function activate(context: vscode.ExtensionContext): void {
           const combined = batchText([{ text: prompt, waitedMs: now - myQueuedAt, from: sendFrom },
             ...batch.map((b) => ({ text: b.prompt, waitedMs: now - b.queuedAt, from: b.from }))], batchMarker());
           /* Several parts hold line breaks: always one payload file, whole, and one pointer line typed. */
-          if (batchDelivery(batch.length + 1, combined) !== 'payload') { lastSendReason = 'a merged message must go by payload file'; return 'undeliverable'; }
+          if (batchDelivery(batch.length + 1, combined) !== 'payload') { note.lastSendReason = 'a merged message must go by payload file'; return 'undeliverable'; }
           const spilled = spillIfLong(name, combined);
-          if (spilled.failed) { lastSendReason = `a batch of ${batch.length + 1} messages is ${byteLength(combined)} bytes and the payload file could not be written`; return 'undeliverable'; }
+          if (spilled.failed) { note.lastSendReason = `a batch of ${batch.length + 1} messages is ${byteLength(combined)} bytes and the payload file could not be written`; return 'undeliverable'; }
           batchText_ = spilled.text;
           log(`spawn-inbox: send → '${name}' carries ${batch.length} newer message(s) from '${sendFrom}' in one prompt: ${batch.map((b) => b.key).join(', ')}`);
         }
@@ -1137,13 +1198,16 @@ export function activate(context: vscode.ExtensionContext): void {
          for the whole hold budget — the cap existed and capped nothing. */
       if (attempts >= maxAttemptsFor(text)) {
         if (Date.now() - firstTypedAt >= MAX_HOLD_MS) {
-          lastSendReason = `sent ${attempts}x over ${Math.round((Date.now() - firstTypedAt) / 60000)} min without it ever appearing in the target transcript`;
-          log(`spawn-inbox: send → '${name}' ${lastSendReason} — giving up`);
+          note.lastSendReason = `sent ${attempts}x over ${Math.round((Date.now() - firstTypedAt) / 60000)} min without it ever appearing in the target transcript`;
+          log(`spawn-inbox: send → '${name}' ${note.lastSendReason} — giving up`);
           return 'undeliverable';
         }
         await sleep(2000);
         continue;   // keep watching for a late arrival; never type again
       }
+      /* The text exactly as it will be typed: stamped, merged with others, or a line naming its file. */
+      const refusedNow = typedTextRefusal(text, text, busPlugins);
+      if (refusedNow) { note.lastSendReason = `send to '${name}' refused: ${refusedNow}`; log(`spawn-inbox: ${note.lastSendReason}`); return 'undeliverable'; }
       /* The request must still exist at the moment of typing. A hold deleted by hand (or
          retired by a newer message) between attempts was typed anyway — the "re-send from memory". */
       if (heldPath && !fs.existsSync(heldPath)) {
@@ -1158,6 +1222,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
         await sleep(1500);
+        if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }   // #288
         const now = count(tx, needle);
         if (now === null) return finishUnverifiable();
         const verdict = verifyVerdict(before, now);
@@ -1195,7 +1260,7 @@ export function activate(context: vscode.ExtensionContext): void {
          lives only on the 'no-terminal' path above, where nothing was typed. */
       if (verdict.do === 'retry') continue;                       // deliver again
       if (verdict.do === 'wait') { await sleep(2000); continue; } // never type again; keep watching
-      lastSendReason = verdict.reason;
+      note.lastSendReason = verdict.reason;
       void vscode.window.showWarningMessage(`AIOS Glass: could not deliver the message to “${name}” — ${verdict.reason}. It is kept on disk as .undelivered.`);
       return 'undeliverable';
     }
@@ -1612,7 +1677,8 @@ export function activate(context: vscode.ExtensionContext): void {
           catch { return 0; }
         })();
         const spent = raw;
-        const outcome = await deliverSend(name, prompt, from, held);
+        const note: SendNote = { lastSendReason: '' };
+        const outcome = await deliverSend(name, prompt, from, held, note);
         if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
         else if (outcome === 'superseded') { archiveSuperseded(held); }
         else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
@@ -1620,7 +1686,7 @@ export function activate(context: vscode.ExtensionContext): void {
         else {
           releaseRequest(held, true, outcome === 'no-terminal'
             ? "the target's terminal isn't in any window that tried — paste it manually"
-            : (lastSendReason || 'delivery not verified — re-drop it or paste it manually'));
+            : (note.lastSendReason || 'delivery not verified — re-drop it or paste it manually'));
         }
       } else if (action === 'resume') {
         const prompt = typeof req.prompt === 'string' ? req.prompt : (typeof req.task === 'string' ? req.task : '');
@@ -1634,12 +1700,13 @@ export function activate(context: vscode.ExtensionContext): void {
           if (!prompt) { releaseRequest(held, false); return; }
           /* Through the queue, like a send (review should-fix 11): passing the held file is what
              makes it wait its turn, be superseded by a newer correction, and carry its age. */
-          const outcome = await deliverSend(name, prompt, from, held);
+          const note: SendNote = { lastSendReason: '' };
+          const outcome = await deliverSend(name, prompt, from, held, note);
           if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
           else if (outcome === 'superseded') { archiveSuperseded(held); }
           else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
           else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back */ }
-          else { releaseRequest(held, true, lastSendReason || 'delivery not verified — re-drop it or paste it manually'); }
+          else { releaseRequest(held, true, note.lastSendReason || 'delivery not verified — re-drop it or paste it manually'); }
           return;
         }
         const sid = await resumeIdFor(name, process.env.CLAUDE_CODE_SESSION_ID);
@@ -1649,6 +1716,9 @@ export function activate(context: vscode.ExtensionContext): void {
             + 'It was not reopened under the old name: its terminal and its tab would carry different names, and bus messages to either would be lost.');
           return;
         }
+        /* A resume's prompt is a message too, and so is the task of the spawn it may fall back to (core/busText). */
+        const refusal = firstPromptRefusal(prompt, busPlugins);
+        if (refusal) { releaseRequest(held, true, `resume '${name}' refused, no session was started: ${refusal}`); return; }
         if (sid) {
           let advisorModel: string | undefined;
           if (c4.advisor) {
@@ -1683,6 +1753,8 @@ export function activate(context: vscode.ExtensionContext): void {
           log(`spawn-inbox: '${name}' already running — revealed`);
           releaseRequest(held, false); return;
         }
+        const refusal = firstPromptRefusal(task, busPlugins);   // a task is a message too (core/busText)
+        if (refusal) { releaseRequest(held, true, `spawn '${name}' refused, no session was started: ${refusal}`); return; }
         const wm = workerModel();
         if (!wm) return;
         log(`spawn-inbox: spawning '${name}'${task ? ' with task' : ''}${wm.model ? ` [model ${wm.model}]` : ''}`);

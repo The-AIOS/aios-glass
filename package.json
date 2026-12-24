@@ -2,7 +2,7 @@
   "name": "aios-glass",
   "displayName": "AIOS Glass",
   "description": "A friendly glass layer over the AIOS — run rituals, browse agents, manage spaces, all from inside Antigravity. Glass, not engine.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "the-aios",
   "license": "GPL-2.0-or-later",
   "repository": {
@@ -403,12 +403,14 @@
         "aiosGlass.frameworkPath": {
           "type": "string",
           "default": "~/aios",
-          "markdownDescription": "Path to your AIOS framework root (the folder containing `plugins/aios/commands/`). `~` is expanded to your home directory. If empty, AIOS Glass falls back to the open workspace root."
+          "scope": "machine",
+          "markdownDescription": "Path to your AIOS framework root (the folder containing `plugins/aios/commands/`). `~` is expanded to your home directory. If empty, AIOS Glass falls back to the open workspace root. Only your user settings can set it; a workspace's settings cannot."
         },
         "aiosGlass.claudeCommand": {
           "type": "string",
           "default": "claude",
-          "markdownDescription": "The command used to launch native Claude Code. Rituals run as `<claudeCommand> \"/aios:<ritual>\"` in an integrated terminal."
+          "scope": "machine",
+          "markdownDescription": "The command used to launch native Claude Code. Rituals run as `<claudeCommand> \"/aios:<ritual>\"` in an integrated terminal. Only your user settings can set it; a workspace's settings cannot."
         },
         "aiosGlass.openNotesIn": {
           "type": "string",
