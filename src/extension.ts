@@ -16,7 +16,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
-import { runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
+import { claudeBin, runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
 import { normalizeVerb } from '@the-aios/surface-core/busVerbs';
 import { parsePresenceRecord, presenceVerdict, mayRetract } from '@the-aios/surface-core/presence';
 import { addSessionNote, getSessionNotes, deleteSessionNote } from './agents/sessionNotes';
@@ -56,6 +56,9 @@ import { openRootList } from './core/openRoots';
 import { isRemoteControlSend, remoteControlSettle } from './core/remoteControl';
 import { aiosPlugins, typedTextRefusal, firstPromptRefusal } from './core/busText';
 import { ambiguousReason, ambiguousAfterTypedReason } from '@the-aios/surface-core/nameResolve';
+import { landedBeforeRetype } from '@the-aios/surface-core/sendGuards';
+import { sendGate } from './core/sendGate';
+import { lookAtBox, watchBoxes } from './bus/boxWatch';
 import { modelField, tierField, type WorkerModel } from './core/workerModel';
 import { resolveTier } from './home/resolveTier';
 import { initI18n, t } from './i18n';
@@ -120,6 +123,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const version = (context.extension.packageJSON as { version?: string }).version ?? '?';
   log(`AIOS Glass ${version} activated. This channel records ACTION FAILURES (a click that did nothing, a failed launch, a state write error). Nothing below this line = everything is healthy.`);
   noticeWorkspaceUserOnlySettings();   // #89
+  watchBoxes(context, claudeBin);   // aios-app#433: before any session starts, or its first output is missed
 
   const home = new HomeViewProvider(context.extensionUri);
   initGlassState(context); // tasks/routines state: vault file, globalState as migration source
@@ -985,8 +989,7 @@ export function activate(context: vscode.ExtensionContext): void {
   /** The plugins whose commands the bus passes on (core/busText), read when one is met. From the folder the operator's own
    *  settings name, never the open workspace that frameworkRoot() falls back to. */
   const busPlugins = (): string[] => aiosPlugins(frameworkPathAsWritten());
-  type SendNote = { lastSendReason: string };   // one per request: two sends can end in the same moment, and each dead letter names its own reason
-  let lastSupersededBy = '';
+  type SendNote = { lastSendReason: string; supersededBy?: string };   // one per request: two sends can end in the same moment, and each dead letter names its own reason
   /* `releases` was a parameter here purely to feed decideAfterVerifyMiss. That branch is gone
      (an already-typed message must never be handed on), so the parameter is gone too — a
      parameter nothing reads is a claim that something does. The sibling handoff still exists,
@@ -1028,6 +1031,24 @@ export function activate(context: vscode.ExtensionContext): void {
     let replaceRefusalLogged = false;   // #266: said once per send
     const MAX_HOLD_MS = TIMINGS.MAX_HOLD_MS;   // protocol value — verification budget AFTER the first type
     const myKey = heldPath ? path.basename(heldPath) : '';
+    let typed: { text: string; at: number } | undefined;   // what this send last typed, and when
+    let holdSince: number | undefined; let holdSaid = '';
+    const gate = async (term: vscode.Terminal): Promise<'type' | 'enter' | 'hold'> => {
+      const look = await lookAtBox(term);
+      const g = sendGate({ look, typed, present: vscode.window.state.focused && vscode.window.activeTerminal === term, holdSince, now: Date.now() });
+      holdSince = g.holdSince;
+      const why = g.do !== 'hold' ? '' : g.why === 'box' ? 'its input box holds text that was not sent; the message waits until the box is empty (up to 24 h)' : 'you are at its terminal; the message waits up to 3 min';
+      if (why && why !== holdSaid) log(`spawn-inbox: send → '${name}' waits: ${why}`);
+      if (why) holdSaid = why;
+      return g.do;
+    };
+    const gaveUp = (): boolean => {
+      const waited = Date.now() - (firstTypedAt || myQueuedAt);
+      if (waited < (firstTypedAt ? TIMINGS.MAX_HOLD_MS : TIMINGS.QUEUE_CEILING_MS)) return false;
+      note.lastSendReason = `the input box of '${name}' still held text that was not sent when this message's waiting time ran out (${Math.round(waited / 60000)} min), so it was not typed${firstTypedAt ? ' again' : ''}`;
+      log(`spawn-inbox: send → '${name}' NOT DELIVERED — ${note.lastSendReason}`);
+      return true;
+    };
     let myQueuedAt = started;
     let myReplaces: string | undefined; let myBatchable = false;   // #266, read from the request itself
     try {
@@ -1107,7 +1128,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!firstTypedAt && myKey) {
         const turn = queueTurn(me(), heldSends());
         if (turn.do === 'superseded') {
-          lastSupersededBy = turn.by;
+          note.supersededBy = turn.by;
           log(`spawn-inbox: send → '${name}' SUPERSEDED by a newer message from '${sendFrom}' (${turn.by}) — not delivering the older one`);
           return 'superseded';
         }
@@ -1133,10 +1154,14 @@ export function activate(context: vscode.ExtensionContext): void {
       // deliver — but if the target's terminal isn't in THIS window, a sibling window may
       // hold it: report that distinctly so the caller can hand the request back instead of
       // condemning a message another window could have delivered.
-      if (!(await findAgentTerminal(name, decision.pid, 'locate'))) {   // types nothing: the cached table (sendToSession reads fresh)
+      const term = await findAgentTerminal(name, decision.pid, 'locate');   // types nothing: the cached table (sendToSession reads fresh)
+      if (!term) {
         log(`spawn-inbox: '${name}' is live but its terminal isn't in this window`);
         return 'no-terminal';
       }
+      /* aios-app#433: nothing is typed onto text that was not sent. Asked here, before a batch is taken, and again right before
+         typing (sendToSession). The only end to the wait is the queue's own limit; after a first type, the verify budget. */
+      if ((await gate(term)) === 'hold') { if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
       // Resolve the transcript and take a BASELINE count BEFORE delivering. Presence is
       // not evidence: on a sibling handoff or an adopted hold the marker is already in the
       // transcript from the earlier attempt, and one delivery can produce several
@@ -1208,16 +1233,23 @@ export function activate(context: vscode.ExtensionContext): void {
       /* The text exactly as it will be typed: stamped, merged with others, or a line naming its file. */
       const refusedNow = typedTextRefusal(text, text, busPlugins);
       if (refusedNow) { note.lastSendReason = `send to '${name}' refused: ${refusedNow}`; log(`spawn-inbox: ${note.lastSendReason}`); return 'undeliverable'; }
+      /* The wait above can be long: an earlier type may have arrived meanwhile, and is never typed twice. */
+      if (attempts) {
+        const late = count(tx, needleFor);
+        if (late === null) return finishUnverifiable();
+        if (landedBeforeRetype(true, before, late)) { log(`spawn-inbox: send → '${name}' delivered + VERIFIED (it had arrived late; not typed again) ✓`); return 'verified'; }
+      }
       /* The request must still exist at the moment of typing. A hold deleted by hand (or
          retired by a newer message) between attempts was typed anyway — the "re-send from memory". */
       if (heldPath && !fs.existsSync(heldPath)) {
         log(`spawn-inbox: send → '${name}' — its request file is gone, not typing`);
         return 'gone';
       }
+      recordTyped(text, name, 'send', sendFrom);   // before typing, so the label can never lose the race
+      if ((await sendToSession(name, text, decision.pid, gate)) === 'held') { if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
       attempts++;
       if (!firstTypedAt) firstTypedAt = Date.now();
-      recordTyped(text, name, 'send', sendFrom);   // before typing, so the label can never lose the race
-      await sendToSession(name, text, decision.pid);
+      typed = { text, at: Date.now() };
       const needle = safeNeedle(text);
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
@@ -1389,15 +1421,15 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch { /* no archive */ }
     return taken;
   };
-  const archiveSuperseded = (held: string, by?: string): void => {
+  const archiveSuperseded = (held: string, by: string): void => {
     if (!fs.existsSync(held)) return;   // already retired by the message that replaced it
     try {
       const dir = path.join(spawnInboxDir, '_archive');
       fs.mkdirSync(dir, { recursive: true });
       const dest = path.join(dir, supersededName(path.basename(held)));
-      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by ?? lastSupersededBy, MY_SURFACE, Date.now(), writtenName(path.basename(held))), null, 2) + '\n', { mode: ARCHIVE_MODE });
+      fs.writeFileSync(dest, JSON.stringify(supersededBody(readJson(held) ?? {}, by, MY_SURFACE, Date.now(), writtenName(path.basename(held))), null, 2) + '\n', { mode: ARCHIVE_MODE });
       fs.unlinkSync(held);
-      log(`spawn-inbox: archived ${path.basename(dest)} — superseded by ${by ?? (lastSupersededBy || 'a newer message')}`);
+      log(`spawn-inbox: archived ${path.basename(dest)} — superseded by ${by || 'a newer message'}`);
       for (const n of fs.readdirSync(dir)) {
         if (!n.endsWith(SUPERSEDED_SUFFIX)) continue;
         try { if (Date.now() - fs.statSync(path.join(dir, n)).mtimeMs > SUPERSEDED_KEEP_MS) fs.unlinkSync(path.join(dir, n)); } catch { /* gone */ }
@@ -1680,7 +1712,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const note: SendNote = { lastSendReason: '' };
         const outcome = await deliverSend(name, prompt, from, held, note);
         if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
-        else if (outcome === 'superseded') { archiveSuperseded(held); }
+        else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy ?? ''); }
         else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
         else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back; another window may take it */ }
         else {
@@ -1703,7 +1735,7 @@ export function activate(context: vscode.ExtensionContext): void {
           const note: SendNote = { lastSendReason: '' };
           const outcome = await deliverSend(name, prompt, from, held, note);
           if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
-          else if (outcome === 'superseded') { archiveSuperseded(held); }
+          else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy ?? ''); }
           else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
           else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back */ }
           else { releaseRequest(held, true, note.lastSendReason || 'delivery not verified — re-drop it or paste it manually'); }

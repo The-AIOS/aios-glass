@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..', '..');
 test('Glass records send / spawn / resume text before it types, and only for the bus', () => {
   const ext = fs.readFileSync(path.join(ROOT, 'src', 'extension.ts'), 'utf8');
   const runner = fs.readFileSync(path.join(ROOT, 'src', 'rituals', 'runner.ts'), 'utf8');
-  assert.match(ext, /recordTyped\(text, name, 'send', sendFrom\);[^\n]*\n\s*await sendToSession\(name, text, decision\.pid\);/);
+  assert.match(ext, /recordTyped\(text, name, 'send', sendFrom\);[^\n]*\n\s*if \(\(await sendToSession\(name, text, decision\.pid, gate\)\) === 'held'\)/);
   assert.equal((ext.match(/bus: true/g) || []).length, 2, 'both bus spawn paths (spawn, resume-fallback) are marked');
   assert.match(ext, /await launchResumeSession\(name, sid, prompt, true, settingsToFile\(contract4LaunchArgs\(\{ effort: c4\.effort, advisorModel \}\)\), from\);/, 'the advisor goes as a settings FILE');
   assert.match(runner, /if \(opts\?\.bus && inlineTask\) recordTyped\(inlineTask, name, 'spawn'\);\s*return runNew\(/);
@@ -43,6 +43,6 @@ test('send queue: Glass waits for the next idle, in order, nothing lost (#266), 
   assert.match(ext, /const turn = queueTurn\(me\(\), heldSends\(\)\);/);
   assert.match(ext, /if \(!firstTypedAt\) \{[\s\S]{0,3500}const stamped = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);[\s\S]{0,400}text = over \? deliverText\.text : stamped;/);
   assert.match(ext, /heldMs: Date\.now\(\) - firstTypedAt,/);
-  assert.match(ext, /else if \(outcome === 'superseded'\) \{ archiveSuperseded\(held\); \}/, 'a superseded message is archived with what replaced it — not dead-lettered, not silently deleted');
+  assert.match(ext, /else if \(outcome === 'superseded'\) \{ archiveSuperseded\(held, note\.supersededBy \?\? ''\); \}/, 'a superseded message is archived with what replaced it — not dead-lettered, not silently deleted');
   assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /QUEUE_CEILING_MS 24 h/, 'the README timings say so (the shared text, #266)');
 });

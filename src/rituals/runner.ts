@@ -91,7 +91,7 @@ function newTerminal(style?: TermStyle): vscode.Terminal {
   });
 }
 
-function claudeBin(): string {
+export function claudeBin(): string {
   return machineClaudeCommand(vscode.workspace.getConfiguration('aiosGlass').inspect<string>('claudeCommand'));   // user settings only
 }
 
@@ -826,7 +826,9 @@ export function spillIfLong(name: string, text: string): { text: string; failed:
   }
 }
 
-export async function sendToSession(name: string, text: string, pid?: number): Promise<void> {
+/** `lastLook` (a bus message, aios-app#433) is asked once the terminal is found, with nothing between its answer and the typing:
+ *  `hold` types nothing, `enter` presses Enter on the message already in the box. */
+export async function sendToSession(name: string, text: string, pid?: number, lastLook?: (term: vscode.Terminal) => Promise<'type' | 'enter' | 'hold'>): Promise<'typed' | 'held' | 'failed'> {
   const term = await findAgentTerminal(name, pid);
   /* NEVER hand a long prompt to sendText. A ~2.6KB bus send arrived cut at byte 2043
      with no error on any surface; the dropped tail carried a "do NOT push" instruction. That
@@ -840,10 +842,13 @@ export async function sendToSession(name: string, text: string, pid?: number): P
     void vscode.window.showWarningMessage(
       `AIOS Glass: refusing to send ${byteLength(text)} bytes to “${name}” — the message exceeds the inline limit and its payload file could not be written. Nothing was delivered.`,
     );
-    return;   // loud and undelivered beats silent and partial
+    return 'failed';   // loud and undelivered beats silent and partial
   }
   if (term) {
+    const say = lastLook ? await lastLook(term) : 'type';
+    if (say === 'hold') return 'held';
     term.show();
+    if (say === 'enter') { term.sendText('', true); return 'typed'; }
     /* TWO WRITES, not one — text first, Enter after a beat.
        Claude Code turns on BRACKETED PASTE. `sendText(x)` appends the newline and the terminal
        delivers the whole thing as ONE paste, and inside a paste a carriage return is literal:
@@ -855,9 +860,10 @@ export async function sendToSession(name: string, text: string, pid?: number): P
        shared-module gap in miniature: a comment in one repo is not a fix in the other. */
     term.sendText(payload.text, false);              // the text, WITHOUT a newline
     setTimeout(() => { try { term.sendText('', true); } catch { /* terminal closed */ } }, 80);
-    return;
+    return 'typed';
   }
   void vscode.window.showInformationMessage(`AIOS Glass: "${name}" ${t("isn't a terminal in this window — can't deliver the message.")}`);
+  return 'failed';
 }
 
 /**

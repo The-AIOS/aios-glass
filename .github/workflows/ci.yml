@@ -37,9 +37,10 @@ jobs:
       - name: Package (validate the .vsix builds)
         run: npx --yes @vscode/vsce package -o aios-glass.vsix
 
-      # Glass has one runtime dependency, @the-aios/surface-core, and no bundler: the .vsix has to carry it,
-      # and only it. Packaged without it the extension installs and fails on its first require.
-      - name: The .vsix carries @the-aios/surface-core, and nothing else from node_modules
+      # Glass has two runtime dependencies, @the-aios/surface-core and @xterm/headless, and no bundler: the
+      # .vsix has to carry them, and only them. Packaged without the first, the extension fails on its first
+      # require; without the second, it cannot see what a session's input box holds.
+      - name: The .vsix carries its two dependencies, and nothing else from node_modules
         run: node scripts/check-vsix.mjs aios-glass.vsix
 
       - name: Upload the built .vsix
@@ -109,3 +110,15 @@ jobs:
         uses: trufflesecurity/trufflehog@main
         with:
           extra_args: --results=verified,unknown
+
+      # A message waits while a session's input box holds text that was not sent (aios-app#433). Glass reads
+      # the box from what the editor passes on, and on Windows that output is redrawn on the way, so only a
+      # real editor can answer. The download is pinned by version and by checksum.
+      - name: A real editor, sessions in ${{ matrix.shell }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o code.zip "https://update.code.visualstudio.com/1.112.0/win32-x64-archive/stable"
+          echo "ae049642ff0a701307d417115a4dd12d09ea3b80ddf63212dae62334b679a318 *code.zip" | sha256sum -c -
+          unzip -q code.zip -d code
+          cd "$GITHUB_WORKSPACE"
+          node scripts/box-e2e.mjs "$RUNNER_TEMP/code/Code.exe" "$(cygpath -w "$(command -v ${{ matrix.shell }})")"
