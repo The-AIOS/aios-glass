@@ -4,43 +4,18 @@ import * as path from 'path';
 import { vaultRoot } from '../home/vault';
 import { launchSpawn, launchCommandInNewSession } from '../rituals/runner';
 import { parseAgentSection } from './agentParse';
+import { todaysNote } from './todayNote';
 import { t } from '../i18n';
 
-/**
- * Newest `YYYY-MM-DD.md` under `<vault>/01 - calendar/YYYY-MM/`, **ignoring
- * future-dated notes** (e.g. `/7plan` skeletons for the days ahead). We want the
- * most recent *actual* daily note to read agent suggestions from, not a plan.
- */
-function latestDailyNote(): string | undefined {
+/** Today's note in the operator's vault (tasks/todayNote). */
+function noteOfToday(): string | undefined {
   const v = vaultRoot();
-  if (!v) return undefined;
-  const cal = path.join(v, '01 - calendar');
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  let months: string[];
-  try {
-    months = fs.readdirSync(cal).filter((d) => /^\d{4}-\d{2}$/.test(d)).sort();
-  } catch {
-    return undefined;
-  }
-  for (const m of months.reverse()) {
-    let files: string[];
-    try {
-      files = fs
-        .readdirSync(path.join(cal, m))
-        .filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f) && f.slice(0, 10) <= today)
-        .sort();
-    } catch {
-      continue;
-    }
-    if (files.length) return path.join(cal, m, files[files.length - 1]);
-  }
-  return undefined;
+  return v ? todaysNote(path.join(v, '01 - calendar'), new Date()) : undefined;
 }
 
-/** How many agent suggestions the latest daily note lists (for the Home badge). */
+/** How many agent suggestions today's note lists (for the Home badge). */
 export function countAgentSuggestions(): number {
-  const note = latestDailyNote();
+  const note = noteOfToday();
   if (!note) return 0;
   try {
     return parseAgentSection(fs.readFileSync(note, 'utf8')).length;
@@ -49,9 +24,9 @@ export function countAgentSuggestions(): number {
   }
 }
 
-/** Read the latest daily note's agent suggestions and spawn the chosen ones. */
+/** Read today's agent suggestions and spawn the chosen ones. */
 export async function goWithAgents(): Promise<void> {
-  const note = latestDailyNote();
+  const note = noteOfToday();
   if (!note) { void vscode.window.showInformationMessage(t('AIOS Glass: no daily note found.')); return; }
 
   let md: string;
