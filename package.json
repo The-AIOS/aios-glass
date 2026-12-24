@@ -649,7 +649,8 @@
     "test": "npm run compile && node --test out/test/*.test.js"
   },
   "dependencies": {
-    "@the-aios/surface-core": "0.1.0"
+    "@the-aios/surface-core": "0.1.1",
+    "@xterm/headless": "6.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.x",
