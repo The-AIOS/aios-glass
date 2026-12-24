@@ -230,7 +230,7 @@ test('sort: owningRoot picks the longest-matching workspace root', () => {
 
 test('sort: a subfolder follows its closest parent with an order of its own, on Windows too, in the host and in the view (#100)', () => {
   const view = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'files.js'), 'utf8');
-  const inView = (overrides: Record<string, string>, dir: string) => new Function('overrides', 'master', view.slice(view.indexOf('const isUnder ='), view.indexOf('\n', view.indexOf('function effectiveSort(dir)'))) + '\nreturn effectiveSort;')(overrides, 'name')(dir) as string;
+  const inView = (overrides: Record<string, string>, dir: string) => new Function('overrides', 'master', view.slice(view.indexOf('const isWin ='), view.indexOf('\n', view.indexOf('function effectiveSort(dir)'))) + '\nreturn effectiveSort;')(overrides, 'name')(dir) as string;
   for (const [parent, deep, inside, inDeep, beside] of [
     ['C:\\a', 'C:\\a\\deep', 'C:\\a\\b\\c', 'C:\\a\\deep\\x', 'C:\\ab'],
     ['/a', '/a/deep', '/a/b/c', '/a/deep/x', '/ab'],

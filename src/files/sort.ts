@@ -96,8 +96,14 @@ export function resolveSort(overrides: FolderSortMap, dir: string, master: SortM
   return ov === 'name' || ov === 'mtime' ? ov : master;
 }
 
-/** Is `child` the folder `parent`, or inside it? Both slashes: Windows paths use the backslash. */
-export const isUnder = (child: string, parent: string): boolean => child === parent || child.startsWith(parent + '/') || child.startsWith(parent + '\\');
+/** VS Code writes a Windows drive letter small (`c:`) where Node writes it large: the same folder. */
+export const smallDrive = (p: string): string => p.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+
+/** Is `child` the folder `parent`, or inside it? In a Windows path the backslash separates too. */
+export function isUnder(child: string, parent: string): boolean {
+  const c = smallDrive(child), p = smallDrive(parent);
+  return c === p || c.startsWith(p + '/') || (/^([A-Za-z]:|\\\\)/.test(p) && c.startsWith(p + '\\'));
+}
 
 /**
  * Given a list of override folder paths and a target directory, find which one

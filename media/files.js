@@ -3,8 +3,15 @@
   let places = [];
   let master = 'name'; // the global default sort — from the host
   let overrides = {};  // { folderPath: 'name' | 'mtime' } — per-folder overrides, any depth
+  /* Paths, on every system: the same rules as src/files/sort.ts. Windows uses the backslash, and VS Code writes its drive
+     letter small where Node writes it large. Nothing else in this file cuts or compares a path. */
+  const isWin = (p) => /^([A-Za-z]:|\\\\)/.test(p);
+  const smallDrive = (p) => p.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+  const isUnder = (child, parent) => { const c = smallDrive(child), p = smallDrive(parent); return c === p || c.startsWith(p + '/') || (isWin(p) && c.startsWith(p + '\\')); };
+  const partsOf = (p) => p.split(isWin(p) ? /[\\/]/ : '/');
+  const nameOf = (p) => partsOf(p).pop() || '';
+  const parentOf = (p) => p.slice(0, -nameOf(p).length - 1);
   // effective sort for a dir: its closest-ancestor override, else the master default (mirrors host resolveSort).
-  const isUnder = (child, parent) => child === parent || child.startsWith(parent + '/') || child.startsWith(parent + '\\');   // both slashes, as in src/files/sort.ts
   function effectiveSort(dir){ let best = null; for (const k in overrides){ if (isUnder(dir, k)){ if (!best || k.length > best.length) best = k; } } return best ? overrides[best] : master; }
 
   // ── i18n ── mirror of the Home panel's localizer. The host injects
@@ -121,7 +128,7 @@
     // Only reconcile rows INSIDE the repos this snapshot covers; leave others
     // (e.g. sub-repo folders inside a non-repo workspace container, coloured on
     // expand) untouched so the poll doesn't wipe them.
-    const inScope = (p) => !roots.length || roots.some((r) => p === r || p.startsWith(r + '/'));
+    const inScope = (p) => !roots.length || roots.some((r) => isUnder(p, r));
     explorerEl.querySelectorAll('.xrow[data-path]').forEach((row) => {
       const p = row.dataset.path;
       if (!inScope(p)) return;
@@ -431,14 +438,15 @@
 
   // ── auto-reveal: expand the section + ancestor folders down to a file, then select it ──
   async function revealPath(abs) {
-    const place = places.find((p) => abs === p.path || abs.startsWith(p.path + '/'));
+    const place = places.find((p) => isUnder(abs, p.path));
     if (!place) return;
     if (place.id === 'workspace') { await ensureExpand.get('group:WORKSPACE')?.(); await ensureExpand.get(place.path)?.(); }
     else { await ensureExpand.get('group:AIOS')?.(); await ensureExpand.get('sect:' + (place.id === 'infra' ? 'FRAMEWORK' : 'VAULT'))?.(); }
-    const parts = abs.slice(place.path.length + 1).split('/').filter(Boolean);
-    let acc = place.path;
-    for (let i = 0; i < parts.length - 1; i++) { acc += '/' + parts[i]; const fn = ensureExpand.get(acc); if (fn) await fn(); }
-    const target = findRow(abs);
+    const file = place.path + abs.slice(place.path.length);   // spelled as the place's rows are
+    const folders = [];
+    for (let d = parentOf(file); d !== place.path && isUnder(d, place.path); d = parentOf(d)) folders.unshift(d);
+    for (const d of folders) { const fn = ensureExpand.get(d); if (fn) await fn(); }
+    const target = findRow(file);
     if (target) { select(target); target.scrollIntoView({ block: 'nearest' }); }
   }
 
@@ -468,7 +476,7 @@
       const sel = explorerEl.querySelector('.xrow.sel')?.dataset.path;
       await paintExplorer();
       // re-expand shallow→deep so each parent registers its children's ensure first
-      for (const p of open.sort((a, b) => a.split('/').length - b.split('/').length)) { const fn = ensureExpand.get(p); if (fn) await fn(); }
+      for (const p of open.sort((a, b) => partsOf(a).length - partsOf(b).length)) { const fn = ensureExpand.get(p); if (fn) await fn(); }
       if (sel) { const r = findRow(sel); if (r) select(r); }
     } finally { refreshing = false; }
   }
@@ -501,10 +509,12 @@
     const rows = [...explorerEl.querySelectorAll('.xrow[data-path]')];
     if (!filterQ) { rows.forEach((r) => r.classList.remove('fhide')); return; }
     const matches = new Set();
-    for (const r of rows) { if ((r.dataset.path.split('/').pop() || '').toLowerCase().includes(filterQ)) matches.add(r.dataset.path); }
+    for (const r of rows) { if (nameOf(r.dataset.path).toLowerCase().includes(filterQ)) matches.add(r.dataset.path); }
+    const above = new Set();   // every folder that holds a match
+    for (const m of matches) for (let d = parentOf(m); d && !above.has(d); d = parentOf(d)) above.add(d);
     rows.forEach((r) => {
       const p = r.dataset.path;
-      const keep = matches.has(p) || [...matches].some((m) => m.startsWith(p + '/'));
+      const keep = matches.has(p) || above.has(p);
       r.classList.toggle('fhide', !keep);
     });
   }
@@ -534,7 +544,7 @@
     else if (ev.key === 'ArrowLeft') {
       if (!sel) return; ev.preventDefault();
       if (sel.classList.contains('dir') && isOpen(sel)) sel.click();
-      else { const pp = sel.dataset.path; const parent = pp && findRow(pp.slice(0, pp.lastIndexOf('/'))); if (parent) moveSel(parent); }
+      else { const pp = sel.dataset.path; const parent = pp && findRow(parentOf(pp)); if (parent) moveSel(parent); }
     }
   });
 
@@ -572,7 +582,7 @@
         overrides[msg.root] = msg.mode;
         updateSortActive(msg.root);
         const root = msg.root;
-        for (const d of [...dirContainers.keys()]) { if (d === root || d.startsWith(root + '/')) void relistFolder(d); }
+        for (const d of [...dirContainers.keys()]) { if (isUnder(d, root)) void relistFolder(d); }
       }
     }
     else if (msg.type === 'relist') { for (const d of (msg.dirs || [])) void relistFolder(d); } // targeted auto-update
