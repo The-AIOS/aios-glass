@@ -11,16 +11,18 @@ const rec = (o) => fs.appendFileSync(path.join(conf, 'projects/-x', sid + '.json
 rec({ type: 'agent-name', agentName: name });
 fs.writeFileSync(path.join(conf, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, name, sessionId: sid, status: 'idle', cwd: H, version: '2.1.351', kind: 'interactive', startedAt: Date.now() }));
 let text = '';
-/** Rows as Claude Code breaks them: at the terminal's width, two columns in. */
+/** Rows as Claude Code breaks them: at the terminal's width, two columns in. A text too tall for the terminal shows its end, and
+ *  the rule above says how many rows do not. */
 function rows() {
   const shown = text.length > 800 ? '[Pasted text #1]' : text, w = process.stdout.columns - 4, out = [];
   for (let i = 0; i === 0 || i < shown.length; i += w) out.push(shown.slice(i, i + w));
   return out;
 }
 function draw() {
-  const rule = '─'.repeat(process.stdout.columns), r = rows();
+  const rule = '─'.repeat(process.stdout.columns), all = rows(), fits = Math.max(3, Math.floor(process.stdout.rows / 2) - 5), r = all.slice(-fits), up = all.length - r.length;
+  const over = up ? `─── ↑ ${up} more `.padEnd(process.stdout.columns, '─') : rule;
   if (!text && has('SUGGEST')) r[0] = '\x1b[2mrun the tests\x1b[0m';
-  process.stdout.write('\x1b[H' + ['⏺ ok', '', rule, ...r.map((x, i) => (i ? '  ' : '❯ ') + x), rule, '  ⏵⏵ auto mode on'].map((l) => l + '\x1b[K').join('\r\n') + '\x1b[J' + `\x1b[${3 + r.length};${3 + (text ? r[r.length - 1].length : 0)}H`);
+  process.stdout.write('\x1b[H' + ['⏺ ok', '', over, ...r.map((x, i) => (i || up ? '  ' : '❯ ') + x), rule, '  ⏵⏵ auto mode on'].map((l) => l + '\x1b[K').join('\r\n') + '\x1b[J' + `\x1b[${3 + r.length};${3 + (text ? r[r.length - 1].length : 0)}H`);
 }
 process.stdout.write('\x1b[?1049h\x1b[2J');
 process.stdin.setRawMode(true); process.stdin.setEncoding('utf8');

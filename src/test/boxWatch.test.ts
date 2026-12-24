@@ -39,6 +39,14 @@ test('a wide terminal and a long text: what Claude Code wrapped reads as one tex
   r.dispose();
 });
 
+test('a small terminal: Claude Code draws a part of a tall text, and that part is read', async () => {
+  const r = new ScreenReader(Terminal);
+  r.write(`\x1b[2J\x1b[H⏺ ok\r\n─── ↑ 15 more ${'─'.repeat(20)} lead ─\r\n  w141 w142\r\n  w143 END\r\n${'─'.repeat(44)}`);
+  const seen = await r.look();
+  assert.deepEqual([seen.state, seen.text, seen.cut], ['text', 'w141 w142 w143 END', true]);
+  r.dispose();
+});
+
 test('which commands start a session', () => {
   for (const c of ['claude', 'claude --name lead', 'AIOS=1 claude "/aios:today"', '/usr/local/bin/claude', 'spawn lead "x"', "& 'C:\\Users\\a\\claude.exe' --name x", 'claude.cmd', 'cd ~/aios && claude']) assert.equal(startsSession(c, 'claude'), true, c);
   for (const c of ['ls ~/.claude', 'cat claude.md', 'npm run build', 'respawn x', '']) assert.equal(startsSession(c, 'claude'), false, c);

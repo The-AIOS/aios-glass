@@ -10,8 +10,8 @@
 import { COMPOSE_STALE_MS, mustWaitForBox, operatorAtTerminal, type PromptBox } from '@the-aios/surface-core/sendGuards';
 import { boxHoldsMessage } from '@the-aios/surface-core/promptBox';
 
-/** `changedAt`: when what the box holds last changed, as the reader saw it. */
-export interface BoxLook { state: PromptBox; text: string; changedAt: number }
+/** `changedAt`: when what the box holds last changed, as the reader saw it. `cut`: only a part of the text shows. */
+export interface BoxLook { state: PromptBox; text: string; cut?: true; changedAt: number }
 
 /** `type` it, press only `enter` (this message is already in the box, unsent), or `hold` and why. */
 export type SendGate = { do: 'type' | 'enter'; holdSince?: number } | { do: 'hold'; why: 'box' | 'present'; holdSince?: number };
@@ -21,7 +21,7 @@ export const TYPED_SETTLES_MS = 3000;
 
 export function sendGate(s: { look: BoxLook | undefined; typed: { text: string; at: number } | undefined; present: boolean; holdSince: number | undefined; now: number }): SendGate {
   if (s.look && s.look.state !== 'unknown') {
-    if (s.typed && boxHoldsMessage(s.look.text, s.typed.text, s.look.changedAt <= s.typed.at + TYPED_SETTLES_MS)) return { do: 'enter' };
+    if (s.typed && boxHoldsMessage(s.look.text, s.typed.text, s.look.changedAt <= s.typed.at + TYPED_SETTLES_MS, s.look.cut)) return { do: 'enter' };
     /* Glass sees no keys, so a box that just changed stands for a key just pressed. */
     return mustWaitForBox({ box: s.look.state, keysSinceSend: false, sinceKeyMs: s.now - s.look.changedAt }) ? { do: 'hold', why: 'box' } : { do: 'type' };
   }

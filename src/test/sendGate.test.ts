@@ -20,6 +20,9 @@ test('its own message, still in the box, gets its Enter and not a second copy', 
   assert.equal(ask({ look: look('text', 'run the brief', 19_000), typed }).do, 'enter');
   assert.equal(ask({ look: look('text', 'run the brief please', 5_000), typed }).do, 'hold', 'changed since');
   assert.equal(ask({ look: look('text', 'run the brief', 19_000) }).do, 'hold', 'control: this send never typed it');
+  const tall = { text: 'one two three four', at: NOW - 20_000 };
+  assert.equal(ask({ look: { ...look('text', 'three four', 19_000), cut: true }, typed: tall }).do, 'enter', 'a small terminal shows its end');
+  assert.equal(ask({ look: look('text', 'three four', 19_000), typed: tall }).do, 'hold', 'control: a box that shows everything');
   const long = { text: 'the long brief '.repeat(65), at: NOW - 20_000 };
   assert.equal(ask({ look: look('text', '[Pasted text #1]', 20_000 - 500), typed: long }).do, 'enter');
   assert.equal(ask({ look: look('text', '[Pasted text #1]', 20_000 - TYPED_SETTLES_MS - 1), typed: long }).do, 'hold', 'a label that came later is somebody else\'s paste');
