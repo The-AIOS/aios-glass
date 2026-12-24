@@ -104,7 +104,7 @@ jobs:
       - name: A real editor, sessions in ${{ matrix.shell }}
         run: |
           cd "$RUNNER_TEMP"
-          curl -sSfL -o code.zip "https://update.code.visualstudio.com/1.112.0/win32-x64-archive/stable"
+          curl -sSfL --retry 5 --retry-all-errors -o code.zip "https://update.code.visualstudio.com/1.112.0/win32-x64-archive/stable"
           echo "ae049642ff0a701307d417115a4dd12d09ea3b80ddf63212dae62334b679a318 *code.zip" | sha256sum -c -
           mkdir code && /c/Windows/System32/tar.exe -xf code.zip -C code   # reads a .zip; Git Bash has no unzip
           cd "$GITHUB_WORKSPACE"
