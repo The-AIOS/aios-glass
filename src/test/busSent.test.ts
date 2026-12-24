@@ -2,7 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
+import * as ts from 'typescript';
 import { buildInboxReadme } from '@the-aios/surface-core/inboxReadme';
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -44,6 +46,25 @@ test('send queue: Glass waits for the next idle, in order, nothing lost (#266), 
   assert.match(ext, /const turn = queueTurn\(me\(\), heldSends\(\)\);/);
   assert.match(ext, /if \(!firstTypedAt\) \{[\s\S]{0,3500}const stamped = stampAge\(deliverText\.text, Date\.now\(\) - myQueuedAt, sendFrom\);[\s\S]{0,400}text = over \? deliverText\.text : stamped;/);
   assert.match(ext, /heldMs: Date\.now\(\) - firstTypedAt,/);
-  assert.match(ext, /else if \(outcome === 'superseded'\) \{ archiveSuperseded\(held, note\.supersededBy \?\? ''\); \}/, 'a superseded message is archived with what replaced it — not dead-lettered, not silently deleted');
+  assert.match(ext, /else if \(outcome === 'superseded'\) \{ archiveSuperseded\(held, note\.supersededBy\); \}/, 'a superseded message is archived with what replaced it — not dead-lettered, not silently deleted');
   assert.match(buildInboxReadme({ surface: 'glass', version: '0.6.0' }), /QUEUE_CEILING_MS 24 h/, 'the README timings say so (the shared text, #266)');
+});
+
+test('two sends replaced at the same moment: each archived message names the one that replaced it (#99)', async () => {
+  const ext = fs.readFileSync(path.join(ROOT, 'src', 'extension.ts'), 'utf8');
+  const part = (from: string, to: string) => { const i = ext.indexOf(from), j = ext.indexOf(to, i); assert.ok(i > 0 && j > i, from); return ext.slice(i, j); };
+  const inbox = fs.mkdtempSync(path.join(os.tmpdir(), 'glass-replaced-'));
+  try {
+    const js = ts.transpileModule(`${part('const archiveSuperseded = (', '  /**').replace(/\n  \};[\s\S]*$/, '\n  };')}
+      const deliverSend = async (name, sendFrom, turn, note) => { await tick(); ${part("if (turn.do === 'superseded') {", "if (turn.do === 'wait')")} };
+      return async (name, held, by) => { const note = { lastSendReason: '', supersededBy: '' }; const outcome = await deliverSend(name, 'chief', { do: 'superseded', by }, note); await tick();
+        if (outcome === 'superseded') archiveSuperseded(held, note.supersededBy); };`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+    const run = new Function('fs', 'path', 'spawnInboxDir', 'supersededName', 'supersededBody', 'readJson', 'MY_SURFACE', 'writtenName', 'ARCHIVE_MODE', 'SUPERSEDED_SUFFIX', 'SUPERSEDED_KEEP_MS', 'log', 'tick', js)(
+      fs, path, inbox, (n: string) => n + '.superseded', (_body: unknown, by: string) => ({ by }), () => ({}), 'glass', (n: string) => n, 0o600, '.superseded', 1e9, () => undefined, () => new Promise((r) => setImmediate(r)),
+    ) as (name: string, held: string, by: string) => Promise<void>;
+    for (const n of ['a.holding', 'b.holding']) fs.writeFileSync(path.join(inbox, n), '{}');
+    await Promise.all([run('one', path.join(inbox, 'a.holding'), 'newer-a.json'), run('two', path.join(inbox, 'b.holding'), 'newer-b.json')]);
+    const by = (n: string) => (JSON.parse(fs.readFileSync(path.join(inbox, '_archive', n + '.superseded'), 'utf8')) as { by: string }).by;
+    assert.deepEqual([by('a.holding'), by('b.holding')], ['newer-a.json', 'newer-b.json']);
+  } finally { fs.rmSync(inbox, { recursive: true, force: true }); }
 });

@@ -415,7 +415,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (typeof email === 'string' && email) return launchAccountSwap(email);
     }),
 
-    // Spawn the agents the latest daily note suggests under "Agents can handle".
+    // Spawn the agents today's note suggests under "Agents can handle".
     vscode.commands.registerCommand('aios.goWithAgents', () => goWithAgents()),
     vscode.commands.registerCommand('aios.closeAll', () => closeAll()),
 
@@ -988,7 +988,7 @@ export function activate(context: vscode.ExtensionContext): void {
   /** The plugins whose commands the bus passes on (core/busText), read when one is met. From the folder the operator's own
    *  settings name, never the open workspace that frameworkRoot() falls back to. */
   const busPlugins = (): string[] => aiosPlugins(frameworkPathAsWritten());
-  type SendNote = { lastSendReason: string; supersededBy?: string };   // one per request: two sends can end in the same moment, and each dead letter names its own reason
+  type SendNote = { lastSendReason: string; supersededBy: string };   // one per request: two sends can end in the same moment, and each names its own reason and the message that replaced it
   /* `releases` was a parameter here purely to feed decideAfterVerifyMiss. That branch is gone
      (an already-typed message must never be handed on), so the parameter is gone too — a
      parameter nothing reads is a claim that something does. The sibling handoff still exists,
@@ -1706,10 +1706,10 @@ export function activate(context: vscode.ExtensionContext): void {
           catch { return 0; }
         })();
         const spent = raw;
-        const note: SendNote = { lastSendReason: '' };
+        const note: SendNote = { lastSendReason: '', supersededBy: '' };
         const outcome = await deliverSend(name, prompt, from, held, note);
         if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
-        else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy ?? ''); }
+        else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy); }
         else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
         else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back; another window may take it */ }
         else {
@@ -1729,10 +1729,10 @@ export function activate(context: vscode.ExtensionContext): void {
           if (!prompt) { releaseRequest(held, false); return; }
           /* Through the queue, like a send (review should-fix 11): passing the held file is what
              makes it wait its turn, be superseded by a newer correction, and carry its age. */
-          const note: SendNote = { lastSendReason: '' };
+          const note: SendNote = { lastSendReason: '', supersededBy: '' };
           const outcome = await deliverSend(name, prompt, from, held, note);
           if (outcome === 'verified' || outcome === 'unverified') { releaseRequest(held, false); }
-          else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy ?? ''); }
+          else if (outcome === 'superseded') { archiveSuperseded(held, note.supersededBy); }
           else if (outcome === 'gone') { /* removed by hand or retired elsewhere — nothing to finish */ }
           else if ((outcome === 'no-terminal' || outcome === 'release') && releaseToSibling(held)) { /* handed back */ }
           else { releaseRequest(held, true, note.lastSendReason || 'delivery not verified — re-drop it or paste it manually'); }

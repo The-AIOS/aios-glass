@@ -6,6 +6,8 @@
  */
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { parseFrontmatter } from '@the-aios/surface-core/frontmatter';
 import { slug, migrateTask, stepText, askSessionName, FreqTask } from '@the-aios/surface-core/taskModel';
 
@@ -224,6 +226,21 @@ test('sort: owningRoot picks the longest-matching workspace root', () => {
   assert.equal(owningRoot(roots, '/code/nested/src/x.ts'), '/code/nested');
   assert.equal(owningRoot(roots, '/code/other/y.ts'), '/code');
   assert.equal(owningRoot(roots, '/elsewhere/z.ts'), undefined);
+});
+
+test('sort: a subfolder follows its closest parent with an order of its own, on Windows too, in the host and in the view (#100)', () => {
+  const view = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'files.js'), 'utf8');
+  const inView = (overrides: Record<string, string>, dir: string) => new Function('overrides', 'master', view.slice(view.indexOf('const isWin ='), view.indexOf('\n', view.indexOf('function effectiveSort(dir)'))) + '\nreturn effectiveSort;')(overrides, 'name')(dir) as string;
+  for (const [parent, deep, inside, inDeep, beside] of [
+    ['C:\\a', 'C:\\a\\deep', 'C:\\a\\b\\c', 'C:\\a\\deep\\x', 'C:\\ab'],
+    ['/a', '/a/deep', '/a/b/c', '/a/deep/x', '/ab'],
+  ]) {
+    const overrides = { [parent]: 'mtime' as const, [deep]: 'name' as const };
+    for (const [dir, want] of [[parent, 'mtime'], [inside, 'mtime'], [inDeep, 'name'], [beside, 'name']]) {
+      assert.equal(resolveSort(overrides, dir, 'name'), want, dir);
+      assert.equal(inView(overrides, dir), want, dir + ' in the view');
+    }
+  }
 });
 
 // ── session post-its — backward-compatible note parsing ────────────────
