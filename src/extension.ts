@@ -1048,6 +1048,9 @@ export function activate(context: vscode.ExtensionContext): void {
       log(`spawn-inbox: send → '${name}' NOT DELIVERED — ${note.lastSendReason}`);
       return true;
     };
+    /* After a first type: has it arrived meanwhile? Asked before every wait and before every re-type, so a message that landed
+       late ends as delivered, whatever the box holds by then. */
+    let arrived: () => SendOutcome | undefined = () => undefined;
     let myQueuedAt = started;
     let myReplaces: string | undefined; let myBatchable = false;   // #266, read from the request itself
     try {
@@ -1150,6 +1153,8 @@ export function activate(context: vscode.ExtensionContext): void {
       /* A hold that vanished before its first type was retired by a newer message (above, on either
          surface) — it must not be delivered. */
       if (myKey && !firstTypedAt && heldPath && !fs.existsSync(heldPath)) return 'superseded';
+      const landed = arrived();
+      if (landed) return landed;
       // deliver — but if the target's terminal isn't in THIS window, a sibling window may
       // hold it: report that distinctly so the caller can hand the request back instead of
       // condemning a message another window could have delivered.
@@ -1233,11 +1238,8 @@ export function activate(context: vscode.ExtensionContext): void {
       const refusedNow = typedTextRefusal(text, text, busPlugins);
       if (refusedNow) { note.lastSendReason = `send to '${name}' refused: ${refusedNow}`; log(`spawn-inbox: ${note.lastSendReason}`); return 'undeliverable'; }
       /* The wait above can be long: an earlier type may have arrived meanwhile, and is never typed twice. */
-      if (attempts) {
-        const late = count(tx, needleFor);
-        if (late === null) return finishUnverifiable();
-        if (landedBeforeRetype(true, before, late)) { log(`spawn-inbox: send → '${name}' delivered + VERIFIED (it had arrived late; not typed again) ✓`); return 'verified'; }
-      }
+      const landedNow = arrived();
+      if (landedNow) return landedNow;
       /* The request must still exist at the moment of typing. A hold deleted by hand (or
          retired by a newer message) between attempts was typed anyway — the "re-send from memory". */
       if (heldPath && !fs.existsSync(heldPath)) {
@@ -1245,11 +1247,18 @@ export function activate(context: vscode.ExtensionContext): void {
         return 'gone';
       }
       recordTyped(text, name, 'send', sendFrom);   // before typing, so the label can never lose the race
-      if ((await sendToSession(name, text, decision.pid, gate)) === 'held') { if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
+      if ((await sendToSession(name, text, decision.pid, gate)) === 'held') { const late = arrived(); if (late) return late; if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
       attempts++;
       if (!firstTypedAt) firstTypedAt = Date.now();
       typed = { text, at: Date.now() };
       const needle = safeNeedle(text);
+      arrived = () => {
+        const late = count(tx, needle);
+        if (late === null) return finishUnverifiable();
+        if (!landedBeforeRetype(true, before, late)) return undefined;
+        log(`spawn-inbox: send → '${name}' delivered + VERIFIED (it had arrived late; not typed again) ✓`);
+        return 'verified';
+      };
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
         await sleep(1500);
