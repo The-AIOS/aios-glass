@@ -4,7 +4,8 @@
   let master = 'name'; // the global default sort — from the host
   let overrides = {};  // { folderPath: 'name' | 'mtime' } — per-folder overrides, any depth
   // effective sort for a dir: its closest-ancestor override, else the master default (mirrors host resolveSort).
-  function effectiveSort(dir){ let best = null; for (const k in overrides){ if (dir === k || dir.startsWith(k + '/')){ if (!best || k.length > best.length) best = k; } } return best ? overrides[best] : master; }
+  const isUnder = (child, parent) => child === parent || child.startsWith(parent + '/') || child.startsWith(parent + '\\');   // both slashes, as in src/files/sort.ts
+  function effectiveSort(dir){ let best = null; for (const k in overrides){ if (isUnder(dir, k)){ if (!best || k.length > best.length) best = k; } } return best ? overrides[best] : master; }
 
   // ── i18n ── mirror of the Home panel's localizer. The host injects
   // `window.__nls` before this runs; NLS(key, fallback) returns the translation or

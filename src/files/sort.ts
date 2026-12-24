@@ -96,6 +96,9 @@ export function resolveSort(overrides: FolderSortMap, dir: string, master: SortM
   return ov === 'name' || ov === 'mtime' ? ov : master;
 }
 
+/** Is `child` the folder `parent`, or inside it? Both slashes: Windows paths use the backslash. */
+export const isUnder = (child: string, parent: string): boolean => child === parent || child.startsWith(parent + '/') || child.startsWith(parent + '\\');
+
 /**
  * Given a list of override folder paths and a target directory, find which one
  * OWNS that directory (an override applies to its whole subtree). Longest-match
@@ -105,7 +108,7 @@ export function resolveSort(overrides: FolderSortMap, dir: string, master: SortM
 export function owningRoot(roots: readonly string[], dir: string): string | undefined {
   let best: string | undefined;
   for (const r of roots) {
-    if (dir === r || dir.startsWith(r + '/')) {
+    if (isUnder(dir, r)) {
       if (!best || r.length > best.length) best = r;
     }
   }
