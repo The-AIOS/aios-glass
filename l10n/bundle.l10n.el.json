@@ -65,5 +65,12 @@
   "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "έχει τερματιστεί· το τερματικό της έμεινε ανοιχτό (ίσως τρέχει κάτι σε αυτό ή μετονομάστηκε). Δείτε το αρχείο καταγραφής του AIOS Glass.",
   "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Η διαδρομή αντιγράφηκε: στα Windows, το Glass πληκτρολογεί μόνο σε τερματικά που άνοιξε το ίδιο. Επικολλήστε τη σε αυτό",
   "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.": "Το AIOS Glass αγνοεί το aiosGlass.frameworkPath στις ρυθμίσεις αυτού του χώρου εργασίας. Διαβάζει τον φάκελο του framework μόνο από τις ρυθμίσεις χρήστη σου.",
-  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "Το AIOS Glass αγνοεί το aiosGlass.claudeCommand στις ρυθμίσεις αυτού του χώρου εργασίας. Διαβάζει την εντολή που ξεκινά το Claude Code μόνο από τις ρυθμίσεις χρήστη σου."
+  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "Το AIOS Glass αγνοεί το aiosGlass.claudeCommand στις ρυθμίσεις αυτού του χώρου εργασίας. Διαβάζει την εντολή που ξεκινά το Claude Code μόνο από τις ρυθμίσεις χρήστη σου.",
+  "5-hour": "5 ωρών",
+  "weekly": "εβδομαδιαίο",
+  "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Έγινε αλλαγή στον επόμενο λογαριασμό αφού μια συνεδρία έφτασε το όριο {kind}· συνεχίστηκαν {n} συνεδρίες.",
+  "The account changed; resumed {n} sessions that had stopped on the usage limit.": "Ο λογαριασμός άλλαξε· συνεχίστηκαν {n} συνεδρίες που είχαν σταματήσει στο όριο χρήσης.",
+  "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "Μια συνεδρία έφτασε το όριο {kind} (μηδενίζεται {resets}). Δεν υπάρχει άλλος διαθέσιμος λογαριασμός, οπότε δεν άλλαξε τίποτα.",
+  "A session hit its {kind} limit. No other account is available, so nothing was switched.": "Μια συνεδρία έφτασε το όριο {kind}. Δεν υπάρχει άλλος διαθέσιμος λογαριασμός, οπότε δεν άλλαξε τίποτα.",
+  "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "Μια συνεδρία έφτασε το όριο {kind} και η αλλαγή στον επόμενο λογαριασμό απέτυχε. Άλλαξε χειροκίνητα στις Ρυθμίσεις: {action}."
 }

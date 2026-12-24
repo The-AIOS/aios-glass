@@ -15,7 +15,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFileSync } from 'child_process';
-import { claudeBin, runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
+import { claudeBin, runRitual, launchAios, launchSkill, runRitualPicker, launchResume, launchKill, revealAgentTerminal, findAgentTerminal, disposeAgentTerminal, killGuardedDispose, closeSessionInTerminal, interruptSessionTerminal, sendToSession, spillIfLong, askAios, launchPrimary, launchSpawn, launchResumeSession, resumeIdFor, currentNameIfStale, warmResumeIndex, launchAccountSwap, swapAccount, launchClaude, runInPrimarySession, runInActiveClaude, terminalHasClaude, initTabLedger } from './rituals/runner';
 import { normalizeVerb } from '@the-aios/surface-core/busVerbs';
 import { parsePresenceRecord, presenceVerdict, mayRetract } from '@the-aios/surface-core/presence';
 import { addSessionNote, getSessionNotes, deleteSessionNote } from './agents/sessionNotes';
@@ -36,9 +36,10 @@ import { Agent, discoverAgents, iconForAgent } from './agents/agents';
 import { Capability, skillsPicker, discoverSkills } from './capabilities/capabilities';
 import { companyAction, collaborateAction } from './spaces/spacesActions';
 import { openConfigMenu } from './home/configMenu';
-import { TERMINAL_OPTIONS, setTerminalMode, syncGlassToWorkbench, themePref } from './home/config';
+import { TERMINAL_OPTIONS, setTerminalMode, syncGlassToWorkbench, themePref, currentAnthropicAccount, rotationRuleNow } from './home/config';
 import { createCustom, CreateKind, CREATE_KINDS } from './create/create';
-import { listRunningAgents, listOperatorSessions } from './agents/running';
+import { listRunningAgents, listOperatorSessions, isOperatorSession, type RunningAgent } from './agents/running';
+import { LimitFollower, LIMIT_TICK_MS, limitText, writeResume } from './agents/limitRotate';
 import { claudeConfigDir, claudeDirForDocs } from './agents/claudeDir';
 import { createAttentionBar } from './agents/attentionBar';
 import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HOLD_SUFFIX,
@@ -48,7 +49,7 @@ import { decideSend, safeNeedle, holdPathFor, undeliveredPathFor, isHoldPath, HO
 import { byteLength, needsPointer } from '@the-aios/surface-core/busPayload';
 import { swallow, logChannel, log } from './log';
 import { initGlassState } from './state';
-import { initOperatorScope } from './agents/operatorScope';
+import { initOperatorScope, sessionsInMyTabs } from './agents/operatorScope';
 import { killReport, killLeftOpen } from './rituals/endedTabs';
 import { frameworkRoot, frameworkPathAsWritten } from './home/vault';
 import { openRootList } from './core/openRoots';
@@ -1838,6 +1839,17 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch { /* inbox gone */ }
   }, 5 * 60 * 1000);
   context.subscriptions.push({ dispose: () => clearInterval(holdSweep) });
+  /* #90: a session of this window that stops on the usage limit (agents/limitRotate). */
+  const limits = new LimitFollower<RunningAgent>({
+    sessions: async () => (await listRunningAgents()).filter(isOperatorSession), inThisWindow: sessionsInMyTabs, account: currentAnthropicAccount, transcript: transcriptFor, rule: rotationRuleNow,
+    swapLog: () => { try { return fs.readFileSync(path.join(claudeConfigDir(), 'swap-log.jsonl'), 'utf8'); } catch { return ''; } },
+    switchTo: (email) => swapAccount(email, 'usage limit (AIOS Glass)'),
+    resume: (name) => writeResume(spawnInboxDir, name),
+    tell: (n) => { const text = limitText(n, t); void (n.say === 'switched' || n.say === 'changed' ? vscode.window.showInformationMessage(text) : vscode.window.showWarningMessage(text)); },
+    log,
+  });
+  const limitTimer = setInterval(() => { void limits.tick().catch((e: unknown) => swallow('usage limit', e)); }, LIMIT_TICK_MS);
+  context.subscriptions.push({ dispose: () => clearInterval(limitTimer) });
   /* And the waiting `*.json` themselves, every minute (The-AIOS/aios-app#218). A request Glass
      skips because it is addressed to another surface sends no further file event, so without this
      nothing asks `claimVerdict` again and its `retire` is never reached. Same consume as the
