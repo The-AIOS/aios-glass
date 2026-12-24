@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
+import { sendGate } from '../core/sendGate';
 
 const Module = require('module') as { _load(r: string, p: unknown, m: boolean): unknown };
 const load = Module._load;
@@ -45,6 +46,17 @@ test('a small terminal: Claude Code draws a part of a tall text, and that part i
   const seen = await r.look();
   assert.deepEqual([seen.state, seen.text, seen.cut], ['text', 'w141 w142 w143 END', true]);
   r.dispose();
+});
+
+test('a small terminal that shows only blank lines of a tall text: the message waits, for as long as it takes', async () => {
+  const up = `─── ↑ 15 more ${'─'.repeat(30)}`, down = `─── ↓ 6 more ${'─'.repeat(30)}`, line = '─'.repeat(44), hour = 60 * 60_000;
+  for (const [name, top, box, bottom, does] of [['its start', line, '❯ \r\n  ', down, 'hold'], ['its end', up, '  \r\n  ', line, 'hold'], ['its middle', up, '  \r\n  ', down, 'hold'], ['control: an empty box', line, '❯ ', line, 'type']] as const) {
+    const r = new ScreenReader(Terminal, () => 1000);
+    r.write(`\x1b[2J\x1b[H⏺ ok\r\n${top}\r\n${box}\r\n${bottom}`);
+    const look = await r.look();
+    r.dispose();
+    for (const present of [true, false]) assert.equal(sendGate({ look, typed: undefined, present, holdSince: 1000, now: 1000 + hour }).do, does, name);
+  }
 });
 
 test('which commands start a session', () => {
