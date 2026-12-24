@@ -120,6 +120,15 @@ test('a session that stops between a look and the account change continues with 
   e.end();
 });
 
+test('a stop while the account cannot be read is taken up once it can', async () => {
+  const w = world(['one']);
+  await w.look(); w.account = ''; await w.look(); w.add('one', limit()); await w.look(2);
+  assert.deepEqual([w.asked, w.switches, w.sent()], [0, [], []]);
+  w.account = A; await w.look(3);
+  assert.deepEqual([w.switches, w.sent()], [[B], ['send one glass: continue']]);
+  w.end();
+});
+
 const user = (content: unknown, more: object = {}) => ({ type: 'user', message: { role: 'user', content }, ...more });
 const reply = (more: object = {}, message: object = {}) => ({ type: 'assistant', message: { role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: 'Done.' }], ...message }, ...more });
 /* Records as Claude Code writes them, the contents replaced. A local command starts no turn; a plugin's command does. */

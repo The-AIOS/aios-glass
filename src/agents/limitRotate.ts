@@ -121,6 +121,8 @@ export class LimitFollower<S extends LimitSession> {
 
   private async look(): Promise<void> {
     const { d, stopped } = this, all = await d.sessions(), now = this.now(), current = d.account();
+    /* No account to be read just now: leave everything for the next look, or a stop read here would belong to none. */
+    if (!current) return;
     /* Sessions stop seconds apart. A stop first read together with a new account happened before the change, so it counts under
        the old one and is told to continue. If it did come after, that `continue` meets the limit again and is then read right. */
     const under = this.lastAccount || current;
@@ -134,7 +136,7 @@ export class LimitFollower<S extends LimitSession> {
     }
     const live = new Set(all.map((a) => a.sessionId));
     for (const m of [stopped, this.offsets]) for (const id of [...m.keys()]) if (!live.has(id)) m.delete(id);   // the session ended
-    if (!stopped.size || !current) return;
+    if (!stopped.size) return;
     const here = await d.inThisWindow(all);
 
     const ready = toResume(stopped, current, this.changedAt, now).filter((id) => here.has(id));
