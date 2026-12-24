@@ -412,7 +412,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (typeof email === 'string' && email) return launchAccountSwap(email);
     }),
 
-    // Spawn the agents the latest daily note suggests under "Agents can handle".
+    // Spawn the agents today's note suggests under "Agents can handle".
     vscode.commands.registerCommand('aios.goWithAgents', () => goWithAgents()),
     vscode.commands.registerCommand('aios.closeAll', () => closeAll()),
 
