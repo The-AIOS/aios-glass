@@ -99,6 +99,27 @@ test('the account changed elsewhere: what stopped continues, what was prompted a
   w.end();
 });
 
+test('a session that stops between a look and the account change continues with the others', async () => {
+  let late = () => {};
+  const w: ReturnType<typeof world> = world(['one', 'two'], { rule: async () => { w.asked++; late(); late = () => {}; return w.rule; } });
+  w.rule = { ...w.rule, rows: [row(A, 'active'), row(B, 'available'), row('c@example.com', 'available')] };
+  await w.look(); late = () => w.add('two', limit()); w.add('one', limit());
+  await w.look(3);
+  assert.deepEqual([w.switches, w.sent()], [[B], ['send one glass: continue', 'send two glass: continue']], 'Glass switched');
+  await w.look(70);
+  assert.deepEqual([w.switches, w.sent().length], [[B], 2], 'and never away from the new account');
+  w.end();
+
+  const e = world(['one']);
+  await e.look(); e.add('one', limit()); e.account = B;
+  await e.look(3);
+  assert.deepEqual([e.switches, e.sent()], [[], ['send one glass: continue']], 'something else changed it');
+  e.add('one', user('continue'), limit()); e.rule = { ...e.rule, rows: [row(A, 'available'), row(B, 'active')] };
+  await e.look(3);
+  assert.deepEqual([e.switches, e.sent().length], [[A], 2], 'a stop under the new account is then read as one');
+  e.end();
+});
+
 const user = (content: unknown, more: object = {}) => ({ type: 'user', message: { role: 'user', content }, ...more });
 const reply = (more: object = {}, message: object = {}) => ({ type: 'assistant', message: { role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: 'Done.' }], ...message }, ...more });
 /* Records as Claude Code writes them, the contents replaced. A local command starts no turn; a plugin's command does. */
