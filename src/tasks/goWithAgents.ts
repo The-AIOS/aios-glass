@@ -27,7 +27,7 @@ export function countAgentSuggestions(): number {
 /** Read today's agent suggestions and spawn the chosen ones. */
 export async function goWithAgents(): Promise<void> {
   const note = noteOfToday();
-  if (!note) { void vscode.window.showInformationMessage(t('AIOS Glass: no daily note found.')); return; }
+  if (!note) { void vscode.window.showInformationMessage(t('AIOS Glass: there is no note for today yet. Planning your day writes it.')); return; }
 
   let md: string;
   try {

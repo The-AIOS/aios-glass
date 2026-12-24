@@ -20,7 +20,7 @@
   "daily.closeDay": "Close the day",
   "daily.goWithAgents": "🤖 Go with agents",
   "daily.goWithAgents.k": "multi spawn",
-  "daily.goWithAgents.title": "Spawn the agents your latest daily note suggests under “Agents can handle” — one terminal each",
+  "daily.goWithAgents.title": "Spawn the agents today's note suggests under “Agents can handle” — one terminal each",
   "card.calendar.title": "Calendar",
   "calendar.prev": "Previous",
   "calendar.next": "Next",

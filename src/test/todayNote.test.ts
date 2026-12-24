@@ -29,3 +29,14 @@ test('the number, the list and the mark read that one note', () => {
   assert.match(src, /writeFileSync\(note, cur\)/);
   assert.doesNotMatch(src, /readdirSync/, 'nothing looks for another note');
 });
+
+test('what Glass says about it is about today\'s note, in the five languages', () => {
+  const src = fs.readFileSync('src/tasks/goWithAgents.ts', 'utf8'), said = /if \(!note\) \{ void vscode\.window\.showInformationMessage\(t\('([^']+)'\)\); return; \}/.exec(src)?.[1] ?? '';
+  assert.equal(said, 'AIOS Glass: there is no note for today yet. Planning your day writes it.');
+  const today: Record<string, RegExp> = { en: /today's note/, es: /la nota de hoy/, 'pt-br': /a nota de hoje/, fr: /la note du jour/, el: /η σημερινή σημείωση/ };
+  for (const [l, words] of Object.entries(today)) {
+    assert.match(JSON.parse(fs.readFileSync(`media/i18n/strings.${l}.json`, 'utf8'))['daily.goWithAgents.title'], words, l);
+    if (l !== 'en') assert.ok(JSON.parse(fs.readFileSync(`l10n/bundle.l10n.${l}.json`, 'utf8'))[said], l + ' has the message');
+  }
+  assert.ok(fs.readFileSync('media/home.html', 'utf8').includes(`title="${JSON.parse(fs.readFileSync('media/i18n/strings.en.json', 'utf8'))['daily.goWithAgents.title']}"`), 'the page before its words load');
+});
