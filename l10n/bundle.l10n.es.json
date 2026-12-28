@@ -15,7 +15,6 @@
   "AIOS Glass: framework path not found — cannot swap account.": "AIOS Glass: no se encontró la ruta del framework — no se puede cambiar de cuenta.",
   "AIOS Glass: no agent suggestions in": "AIOS Glass: no hay sugerencias de agentes en",
   "AIOS Glass: no agents found under agents/.": "AIOS Glass: no se encontraron agentes en agents/.",
-  "AIOS Glass: no daily note found.": "AIOS Glass: no se encontró ninguna nota diaria.",
   "AIOS Glass: no live Claude session to close. Open or focus the session you want to close, then try again.": "AIOS Glass: no hay ninguna sesión de Claude activa para cerrar. Abre o enfoca la sesión que quieres cerrar e inténtalo de nuevo.",
   "AIOS Glass: no mounted companies found in USER.md.": "AIOS Glass: no se encontraron empresas montadas en USER.md.",
   "AIOS Glass: no skills found under skills/.": "AIOS Glass: no se encontraron habilidades en skills/.",
@@ -351,5 +350,12 @@
   "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "terminó; su terminal quedó abierto (puede haber algo corriendo en él, o fue renombrado). Consulta el registro de AIOS Glass.",
   "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Ruta copiada: en Windows, Glass solo escribe en las terminales que abrió. Pégala en esta",
   "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.": "AIOS Glass ignora aiosGlass.frameworkPath en la configuración de esta área de trabajo. Lee la carpeta del framework solo de tu configuración de usuario.",
-  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "AIOS Glass ignora aiosGlass.claudeCommand en la configuración de esta área de trabajo. Lee el comando que inicia Claude Code solo de tu configuración de usuario."
+  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "AIOS Glass ignora aiosGlass.claudeCommand en la configuración de esta área de trabajo. Lee el comando que inicia Claude Code solo de tu configuración de usuario.",
+  "5-hour": "de 5 horas",
+  "weekly": "semanal",
+  "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Se cambió a la siguiente cuenta después de que una sesión llegó a su límite {kind}; se reanudaron {n} sesiones.",
+  "The account changed; resumed {n} sessions that had stopped on the usage limit.": "La cuenta cambió; se reanudaron {n} sesiones que se habían detenido en el límite de uso.",
+  "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "Una sesión llegó a su límite {kind} (se restablece {resets}). No hay otra cuenta disponible, así que no se cambió nada.",
+  "A session hit its {kind} limit. No other account is available, so nothing was switched.": "Una sesión llegó a su límite {kind}. No hay otra cuenta disponible, así que no se cambió nada.",
+  "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "Una sesión llegó a su límite {kind} y no se pudo cambiar a la siguiente cuenta. Cámbiala a mano en Configuración: {action}."
 }

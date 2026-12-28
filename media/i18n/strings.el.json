@@ -20,7 +20,7 @@
   "daily.closeDay": "Κλείσιμο ημέρας",
   "daily.goWithAgents": "🤖 Εκκίνηση agents",
   "daily.goWithAgents.k": "μαζική εκκίνηση",
-  "daily.goWithAgents.title": "Εκκίνηση των agents που προτείνει η τελευταία ημερήσια σημείωσή σου στο “Agents can handle” — ένα terminal για καθέναν",
+  "daily.goWithAgents.title": "Εκκίνηση των agents που προτείνει η σημερινή σημείωση στο “Agents can handle” — ένα terminal για καθέναν",
   "card.calendar.title": "Ημερολόγιο",
   "calendar.prev": "Προηγούμενο",
   "calendar.next": "Επόμενο",

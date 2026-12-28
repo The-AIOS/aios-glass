@@ -96,6 +96,15 @@ export function resolveSort(overrides: FolderSortMap, dir: string, master: SortM
   return ov === 'name' || ov === 'mtime' ? ov : master;
 }
 
+/** VS Code writes a Windows drive letter small (`c:`) where Node writes it large: the same folder. */
+export const smallDrive = (p: string): string => p.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+
+/** Is `child` the folder `parent`, or inside it? In a Windows path the backslash separates too. */
+export function isUnder(child: string, parent: string): boolean {
+  const c = smallDrive(child), p = smallDrive(parent);
+  return c === p || c.startsWith(p + '/') || (/^([A-Za-z]:|\\\\)/.test(p) && c.startsWith(p + '\\'));
+}
+
 /**
  * Given a list of override folder paths and a target directory, find which one
  * OWNS that directory (an override applies to its whole subtree). Longest-match
@@ -105,7 +114,7 @@ export function resolveSort(overrides: FolderSortMap, dir: string, master: SortM
 export function owningRoot(roots: readonly string[], dir: string): string | undefined {
   let best: string | undefined;
   for (const r of roots) {
-    if (dir === r || dir.startsWith(r + '/')) {
+    if (isUnder(dir, r)) {
       if (!best || r.length > best.length) best = r;
     }
   }

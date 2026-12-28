@@ -64,5 +64,12 @@
   "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.": "has ended; its terminal was left open (something may be running in it, or it was renamed). See the AIOS Glass log.",
   "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one": "Path copied: Glass types only into terminals it opened on Windows. Paste it into this one",
   "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.": "AIOS Glass ignores aiosGlass.frameworkPath in this workspace's settings. It reads the framework folder from your user settings only.",
-  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only."
+  "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.": "AIOS Glass ignores aiosGlass.claudeCommand in this workspace's settings. It reads the command that starts Claude Code from your user settings only.",
+  "5-hour": "5-hour",
+  "weekly": "weekly",
+  "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.",
+  "The account changed; resumed {n} sessions that had stopped on the usage limit.": "The account changed; resumed {n} sessions that had stopped on the usage limit.",
+  "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.",
+  "A session hit its {kind} limit. No other account is available, so nothing was switched.": "A session hit its {kind} limit. No other account is available, so nothing was switched.",
+  "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}."
 }

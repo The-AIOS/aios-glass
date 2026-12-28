@@ -20,7 +20,7 @@
   "daily.closeDay": "Clôturer la journée",
   "daily.goWithAgents": "🤖 Confier aux agents",
   "daily.goWithAgents.k": "lancement multiple",
-  "daily.goWithAgents.title": "Lancer les agents que suggère votre dernière note du jour sous « Agents can handle » : un terminal chacun",
+  "daily.goWithAgents.title": "Lancer les agents que suggère la note du jour sous « Agents can handle » : un terminal chacun",
   "card.calendar.title": "Agenda",
   "calendar.prev": "Précédent",
   "calendar.next": "Suivant",

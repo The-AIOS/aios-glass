@@ -76,8 +76,7 @@ test('tier: whatever the script knows resolves, whatever it does not is refused 
 
 test('no rung list and no model id of its own: a surface cannot disagree with resolve-tier', () => {
   /* The check the issue asks for. Glass disagreed with the script because it kept a list; the
-     only way to stay in agreement is to keep none. The advisor's rungs (contract 4, core/contract4)
-     are a different, fixed table and are not the worker's tier. The default-model picker
+     only way to stay in agreement is to keep none. The default-model picker
      (home/config.ts) is a list of models, not of rungs, and is not part of this. */
   for (const f of [['src', 'rituals', 'runner.ts'], ['src', 'extension.ts'], ['src', 'home', 'resolveTier.ts'], ['src', 'core', 'workerModel.ts']]) {
     const c = code(read(...f));

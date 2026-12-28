@@ -35,7 +35,7 @@ test('the batch is taken once, before the first type, recorded in the carrier, t
 });
 
 test('both archives are written owner-only, and a replaced one names itself', () => {
-  assert.match(ext, /supersededBody\(readJson\(held\) \?\? \{\}, by \?\? lastSupersededBy, MY_SURFACE, Date\.now\(\), writtenName\(path\.basename\(held\)\)\), null, 2\) \+ '\\n', \{ mode: ARCHIVE_MODE \}\);/);
+  assert.match(ext, /supersededBody\(readJson\(held\) \?\? \{\}, by, MY_SURFACE, Date\.now\(\), writtenName\(path\.basename\(held\)\)\), null, 2\) \+ '\\n', \{ mode: ARCHIVE_MODE \}\);/);
   assert.match(ext, /batchedBody\(p\.body, path\.basename\(held\), MY_SURFACE, Date\.now\(\)\), null, 2\) \+ '\\n', \{ mode: ARCHIVE_MODE \}\);/);
 });
 
