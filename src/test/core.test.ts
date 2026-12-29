@@ -115,7 +115,7 @@ test('ttlMemo: caches within TTL, recomputes after, injectable clock', () => {
   clock = 5002; assert.equal(f(), 2);
 });
 
-import { parseAgentSection } from '../tasks/agentParse';
+import { parseAgentSection } from '@the-aios/surface-core/agentTasks';
 
 test('parseAgentSection: counts pending agent + command suggestions', () => {
   const md = [
@@ -135,7 +135,8 @@ test('parseAgentSection: skips inline-marked done lines (checkbox, strike, 🚀)
   const md = [
     '## Agents can handle',
     '- [x] **Done task** → agent: [[lawyer]]',
-    '- 🤖 ~~Struck task~~ → agent: [[accountant]]',
+    '- 🤖 ~~Struck task~~ _(→ agent: [[accountant]])_',
+    '- 🤖 ~~Struck, older form~~ ✅ → agent: [[accountant]]',
     '- **In-flight task** → agent: [[writer]] 🚀',
     '- **Real pending** → agent: [[lawyer]]',
   ].join('\n');
