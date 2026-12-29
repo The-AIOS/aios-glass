@@ -44,6 +44,10 @@ test('the inherited session marker and agent name are removed (null removes a va
   }
 });
 
+test('nothing is set about saving a session: the operator\'s own value, if any, is left alone (#74)', () => {
+  for (const env of [plainTerminalEnv(), sessionTerminalEnv('posix')]) assert.deepEqual(Object.keys(env).filter((k) => /PERSIST/.test(k)), []);
+});
+
 test('only a session terminal is marked as one Glass types into; a plain terminal keeps the operator\'s shell unmarked', () => {
   assert.equal(sessionTerminalEnv('pwsh').AIOS_GLASS_TERM, '1');
   assert.equal(sessionTerminalEnv('pwsh').AIOS_GLASS_DIALECT, 'pwsh', 'aios-glass#62: the session terminal records its dialect');
