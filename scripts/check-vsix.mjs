@@ -79,4 +79,11 @@ for (const dep of OWN) {
   if (!notice || !read(notice).toString('utf8').includes('The xterm.js authors')) fail(`the .vsix redistributes ${XTERM.dep} without its license in NOTICE`);
   console.log(`check-vsix ✓ ${XTERM.dep}: the reviewed file, its package.json, and its license in NOTICE`);
 }
+{
+  /* The panels' fonts (#113): every file of media/fonts, the licences with them. */
+  const fonts = readdirSync(join(root, 'media', 'fonts')).map((f) => `extension/media/fonts/${f}`);
+  const gone = fonts.filter((f) => !entries.includes(f));
+  if (gone.length || fonts.filter((f) => f.endsWith('-LICENSE.txt')).length !== 2) fail(`the .vsix is missing fonts or their licences:\n  ${gone.join('\n  ')}`);
+  console.log(`check-vsix ✓ the panels' fonts and their two licences (${fonts.length} files)`);
+}
 console.log(`check-vsix ✓ nothing else from node_modules (${inModules.length} file(s), all allowed)`);

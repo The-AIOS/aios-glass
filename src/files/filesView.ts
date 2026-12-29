@@ -532,7 +532,7 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
   private html(webview: vscode.Webview): string {
     const nonce = makeNonce();
     const media = vscode.Uri.joinPath(this.extensionUri, 'media');
-    const csp = `default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource} https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'nonce-${nonce}';`;
+    const csp = `default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';`;
     // Localize the Explorer webview the same way the Home panel does —
     // inject `window.__nls` (the catalog for the effective locale) before
     // files.js runs. Baked-in English stays as the literal fallback.
@@ -546,6 +546,7 @@ export class FilesViewProvider implements vscode.WebviewViewProvider {
         .replace(/{{CSP}}/g, csp)
         .replace(/{{NONCE}}/g, nonce)
         .replace(/{{NLS}}/g, nlsScript)
+        .replace(/{{FONTS_URI}}/g, webview.asWebviewUri(vscode.Uri.joinPath(media, 'fonts', 'fonts.css')).toString())
         .replace(/{{CSS_URI}}/g, webview.asWebviewUri(vscode.Uri.joinPath(media, 'files.css')).toString())
         .replace(/{{JS_URI}}/g, webview.asWebviewUri(vscode.Uri.joinPath(media, 'files.js')).toString());
     } catch (e) {
