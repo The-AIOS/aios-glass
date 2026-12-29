@@ -11,32 +11,12 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { RESUME_LINE, limitDecision, lastSwapAt, limitHitOf, scanAppended, toResume, type LimitHit, type LimitRuleInput, type Stopped } from '@the-aios/surface-core/limitRotate';
+import { RESUME_LINE, afterAppended, limitDecision, lastSwapAt, seeAccount, toResume, type AccountSeen, type LimitHit, type LimitRuleInput, type Stopped } from '@the-aios/surface-core/limitRotate';
 
 export const LIMIT_TICK_MS = 15_000;
 /** A stop the rule kept (cooldown, pause, no account yet) is asked again this often while the session stays stopped. */
 const ASK_AGAIN_MS = 5 * 60_000;
 const MAX_READ = 8 * 1024 * 1024;
-/** A stop read earlier, put in front of what the session appends: the shared scan calls a prompt "moved on" only after a limit. */
-const A_STOP = JSON.stringify({ type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', message: { content: "You've hit your 5-hour limit" } });
-/** User records that start no turn: a local command (/login, /usage), its output, and Esc. The session is still stopped after them. */
-const NO_TURN = /^\s*(<command-name>|<local-command-|\[Request interrupted)/;
-
-/** As in the App (The-AIOS/aios-app#463), until the shared package has it. Where a session stands after what it appended: stopped on a limit in it, moved on (a prompt, or an answer, came after its
- *  limit), or null for no change. `was`: it had stopped before. The rule is the shared scan's; what it does not know is above. */
-export function afterAppended(text: string, was: boolean): LimitHit | 'movedOn' | null {
-  let limit = false, answered = false;
-  const kept = text.split('\n').filter((line) => {
-    let r: { type?: string; isSidechain?: boolean; isApiErrorMessage?: boolean; message?: { model?: string; content?: unknown } } | null;
-    try { r = JSON.parse(line); } catch { return false; }
-    if (limitHitOf(r)) { limit = true; answered = false; } else if (r?.type === 'assistant' && !r.isApiErrorMessage && !r.isSidechain && r.message?.model !== '<synthetic>') answered = true;
-    const c = r?.message?.content, said = Array.isArray(c) ? (c.find((p) => p?.type === 'text') as { text?: unknown } | undefined)?.text : c;
-    return !(r?.type === 'user' && typeof said === 'string' && NO_TURN.test(said));
-  });
-  if (!limit && !was) return null;
-  const s = scanAppended([...(was ? [A_STOP] : []), ...kept].join('\n'));
-  return answered || s.movedOn ? 'movedOn' : limit ? s.stopped : null;
-}
 
 /** What the operator is told, in English: the keys of l10n/bundle.l10n.*.json. */
 export const LIMIT_SAYS = {
@@ -89,8 +69,7 @@ export interface LimitDeps<S extends LimitSession = LimitSession> {
 export class LimitFollower<S extends LimitSession> {
   private readonly offsets = new Map<string, number>();
   private readonly stopped = new Map<string, Stopped & { name: string; askedAt: number; told: boolean }>();
-  private lastAccount = '';
-  private changedAt = 0;
+  private seen: AccountSeen = { last: '', changedAt: 0 };
   private switchedAt = 0;
   private running = false;
   constructor(private readonly d: LimitDeps<S>) {}
@@ -121,30 +100,27 @@ export class LimitFollower<S extends LimitSession> {
 
   private async look(): Promise<void> {
     const { d, stopped } = this, all = await d.sessions(), now = this.now(), current = d.account();
-    /* No account to be read just now: leave everything for the next look, or a stop read here would belong to none. */
-    if (!current) return;
-    /* Sessions stop seconds apart. A stop first read together with a new account happened before the change, so it counts under
-       the old one and is told to continue. If it did come after, that `continue` meets the limit again and is then read right. */
-    const under = this.lastAccount || current;
-    if (current !== this.lastAccount) { if (this.lastAccount) this.changedAt = now; this.lastAccount = current; }
+    const look = seeAccount(this.seen, current, now);
+    if (!look) return;   // no account to be read just now: everything is left for the next look
+    this.seen = look.seen;
     for (const { sessionId: id, name } of all) {
       const text = this.appended(id);
       if (!text) continue;
       const s = afterAppended(text, stopped.has(id));
       if (s === 'movedOn') stopped.delete(id);
-      else if (s) stopped.set(id, { hit: s, account: under, at: now, name, askedAt: 0, told: false });
+      else if (s) stopped.set(id, { hit: s, account: look.stopsUnder, at: now, name, askedAt: 0, told: false });
     }
     const live = new Set(all.map((a) => a.sessionId));
     for (const m of [stopped, this.offsets]) for (const id of [...m.keys()]) if (!live.has(id)) m.delete(id);   // the session ended
     if (!stopped.size) return;
     const here = await d.inThisWindow(all);
 
-    const ready = toResume(stopped, current, this.changedAt, now).filter((id) => here.has(id));
+    const ready = toResume(stopped, current, this.seen.changedAt, now).filter((id) => here.has(id));
     if (ready.length) {
       const kind = this.kind(stopped.get(ready[0])!.hit);
       let n = 0;
       for (const id of ready) { if (d.resume(stopped.get(id)!.name)) n++; stopped.delete(id); }
-      const mine = this.switchedAt > 0 && this.changedAt >= this.switchedAt - 1000;
+      const mine = this.switchedAt > 0 && this.seen.changedAt >= this.switchedAt - 1000;
       this.switchedAt = 0;
       d.log(`usage limit: the account changed${mine ? ' (switched here)' : ''}; ${n} of ${ready.length} stopped session(s) told to continue`);
       d.tell({ say: mine ? 'switched' : 'changed', kind, n });
