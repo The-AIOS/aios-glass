@@ -69,7 +69,11 @@
   "5-hour": "5 ωρών",
   "weekly": "εβδομαδιαίο",
   "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Έγινε αλλαγή στον επόμενο λογαριασμό αφού μια συνεδρία έφτασε το όριο {kind}· συνεχίστηκαν {n} συνεδρίες.",
+  "Switched to the next account after a session hit its {kind} limit; resumed 1 session.": "Έγινε αλλαγή στον επόμενο λογαριασμό αφού μια συνεδρία έφτασε το όριο {kind}· συνεχίστηκε 1 συνεδρία.",
+  "Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.": "Έγινε αλλαγή στον επόμενο λογαριασμό αφού μια συνεδρία έφτασε το όριο {kind}, αλλά δεν συνεχίστηκε καμία. Γράψε «continue» σε κάθε συνεδρία που σταμάτησε.",
   "The account changed; resumed {n} sessions that had stopped on the usage limit.": "Ο λογαριασμός άλλαξε· συνεχίστηκαν {n} συνεδρίες που είχαν σταματήσει στο όριο χρήσης.",
+  "The account changed; resumed 1 session that had stopped on the usage limit.": "Ο λογαριασμός άλλαξε· συνεχίστηκε 1 συνεδρία που είχε σταματήσει στο όριο χρήσης.",
+  "The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.": "Ο λογαριασμός άλλαξε, αλλά δεν συνεχίστηκε καμία συνεδρία. Γράψε «continue» σε κάθε μία που σταμάτησε στο όριο χρήσης.",
   "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "Μια συνεδρία έφτασε το όριο {kind} (μηδενίζεται {resets}). Δεν υπάρχει άλλος διαθέσιμος λογαριασμός, οπότε δεν άλλαξε τίποτα.",
   "A session hit its {kind} limit. No other account is available, so nothing was switched.": "Μια συνεδρία έφτασε το όριο {kind}. Δεν υπάρχει άλλος διαθέσιμος λογαριασμός, οπότε δεν άλλαξε τίποτα.",
   "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "Μια συνεδρία έφτασε το όριο {kind} και η αλλαγή στον επόμενο λογαριασμό απέτυχε. Άλλαξε χειροκίνητα στις Ρυθμίσεις: {action}."

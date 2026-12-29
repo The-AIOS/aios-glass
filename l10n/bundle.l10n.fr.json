@@ -68,7 +68,11 @@
   "5-hour": "de 5 heures",
   "weekly": "hebdomadaire",
   "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Passage au compte suivant après qu’une session a atteint sa limite {kind} ; {n} sessions reprises.",
+  "Switched to the next account after a session hit its {kind} limit; resumed 1 session.": "Passage au compte suivant après qu’une session a atteint sa limite {kind} ; 1 session reprise.",
+  "Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.": "Passage au compte suivant après qu’une session a atteint sa limite {kind}, mais aucune n’a repris. Saisissez « continue » dans chaque session arrêtée.",
   "The account changed; resumed {n} sessions that had stopped on the usage limit.": "Le compte a changé ; {n} sessions arrêtées sur la limite d’utilisation ont repris.",
+  "The account changed; resumed 1 session that had stopped on the usage limit.": "Le compte a changé ; 1 session arrêtée sur la limite d’utilisation a repris.",
+  "The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.": "Le compte a changé, mais aucune session n’a repris. Saisissez « continue » dans chaque session arrêtée sur la limite d’utilisation.",
   "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "Une session a atteint sa limite {kind} (réinitialisée {resets}). Aucun autre compte n’est disponible, rien n’a donc été changé.",
   "A session hit its {kind} limit. No other account is available, so nothing was switched.": "Une session a atteint sa limite {kind}. Aucun autre compte n’est disponible, rien n’a donc été changé.",
   "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "Une session a atteint sa limite {kind} et le passage au compte suivant a échoué. Changez à la main dans Configuration : {action}."
