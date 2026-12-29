@@ -354,7 +354,11 @@
   "5-hour": "de 5 horas",
   "weekly": "semanal",
   "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Trocou para a próxima conta depois que uma sessão atingiu o limite {kind}; {n} sessões retomadas.",
+  "Switched to the next account after a session hit its {kind} limit; resumed 1 session.": "Trocou para a próxima conta depois que uma sessão atingiu o limite {kind}; 1 sessão retomada.",
+  "Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.": "Trocou para a próxima conta depois que uma sessão atingiu o limite {kind}, mas nenhuma foi retomada. Digite “continue” em cada uma que parou.",
   "The account changed; resumed {n} sessions that had stopped on the usage limit.": "A conta mudou; {n} sessões que pararam no limite de uso foram retomadas.",
+  "The account changed; resumed 1 session that had stopped on the usage limit.": "A conta mudou; 1 sessão que parou no limite de uso foi retomada.",
+  "The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.": "A conta mudou, mas nenhuma sessão foi retomada. Digite “continue” em cada uma que parou no limite de uso.",
   "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "Uma sessão atingiu o limite {kind} (renova {resets}). Nenhuma outra conta está disponível, então nada foi trocado.",
   "A session hit its {kind} limit. No other account is available, so nothing was switched.": "Uma sessão atingiu o limite {kind}. Nenhuma outra conta está disponível, então nada foi trocado.",
   "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "Uma sessão atingiu o limite {kind} e a troca para a próxima conta falhou. Troque manualmente em Configuração: {action}."

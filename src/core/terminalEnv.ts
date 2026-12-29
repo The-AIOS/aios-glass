@@ -40,10 +40,10 @@ export function plainTerminalEnv(): TermEnv {
  *   - AIOS_GLASS_TERM marks it, so the `spawn` wrapper boots a worker in place, and Glass may type into it.
  *   - AIOS_GLASS_DIALECT (DIALECT_ENV) records the dialect of the shell it runs, read back by every line typed into
  *     it later (aios-glass#62).
- *   - CLAUDE_CODE_FORCE_SESSION_PERSIST: kept as it was. Claude Code 2.1.333 reads only
- *     CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, so this one does nothing; the removal above is what keeps the
- *     record. Turning the real setting on is its own decision, not part of this fix.
+ * Nothing is set about saving the session: the removal above is what keeps its record. Claude Code's
+ * CLAUDE_CODE_FORCE_SESSION_PERSISTENCE is for a session started inside another, and set here it would also save the
+ * sessions that Claude starts itself in this terminal (aios-glass#74).
  */
 export function sessionTerminalEnv(dialect: string): TermEnv {
-  return { AIOS_GLASS_TERM: '1', [DIALECT_ENV]: dialect, ...cleared(), CLAUDE_CODE_FORCE_SESSION_PERSIST: '1' };
+  return { AIOS_GLASS_TERM: '1', [DIALECT_ENV]: dialect, ...cleared() };
 }

@@ -410,7 +410,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
     const nonce = makeNonce();
     const media = vscode.Uri.joinPath(this.extensionUri, 'media');
     // style-src needs the webview origin for the external stylesheet; scripts stay nonce-gated.
-    const csp = `default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource} https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'nonce-${nonce}';`;
+    const csp = `default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';`;
     // The panel UI lives in media/home.{html,css,js} — real files (lintable, smoke-
     // testable, shareable with a future standalone shell), not a template literal
     // the compiler can't see into. Only CSP/nonce/URIs are injected at load.
@@ -431,6 +431,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
         .replace(/{{CSP}}/g, csp)
         .replace(/{{NONCE}}/g, nonce)
         .replace(/{{NLS}}/g, nlsScript)
+        .replace(/{{FONTS_URI}}/g, webview.asWebviewUri(vscode.Uri.joinPath(media, 'fonts', 'fonts.css')).toString())
         .replace(/{{CSS_URI}}/g, webview.asWebviewUri(vscode.Uri.joinPath(media, 'home.css')).toString())
         .replace(/{{JS_URI}}/g, webview.asWebviewUri(vscode.Uri.joinPath(media, 'home.js')).toString());
     } catch (e) {

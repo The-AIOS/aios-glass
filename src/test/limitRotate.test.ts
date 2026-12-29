@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -224,4 +225,24 @@ test('wired inside the bus switch, on this window\'s sessions, with the framewor
   assert.match(run, /const SEAT_BUSY = 75;/);
   assert.doesNotMatch(swap, /show(Warning|Information|Error)Message|setStatusBarMessage/, 'the caller tells the operator');
   assert.match(fs.readFileSync('src/home/config.ts', 'utf8'), /await refreshAccounts\(\);\n\s+const c = accountsCache, said = frameworkHasAvailability\(\) && !c\.error;/, 'an answer that failed is not a rule');
+});
+
+/* The same number is in the AIOS App (src/test/limitRotate.test.ts): whoever changes one of these texts changes it in both, and then this. */
+test('one session and none have words of their own, the same as in the App (The-AIOS/aios-app#465)', async () => {
+  const all: string[] = [];
+  for (const loc of ['', 'es.', 'pt-br.', 'fr.', 'el.']) {
+    const b = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'l10n', `bundle.l10n.${loc}json`), 'utf8')) as Record<string, string>;
+    for (const say of ['switched', 'changed'] as const) {
+      all.push(b[LIMIT_SAYS[say]], b[LIMIT_SAYS[`${say}1`]], b[LIMIT_SAYS[`${say}0`]]);
+      const [two, one, none] = [2, 1, 0].map((n) => limitText({ say, kind: 'fiveHour', n }, (s) => b[s] ?? s));
+      assert.match(two, /\b2\b/); assert.match(one, /\b1\b/); assert.match(none, /continue/); assert.doesNotMatch(none, /\b0\b/);
+    }
+  }
+  assert.equal(createHash('sha256').update(all.join('\n')).digest('hex').slice(0, 16), '7d982887f632998c');
+
+  const w = world(['(unnamed)']);
+  await w.look(); w.add('(unnamed)', limit()); await w.look(6);
+  assert.deepEqual([w.sent(), w.told], [[], [{ say: 'switched', kind: 'fiveHour', n: 0 }]], 'a session with no name is not sent the line, and the notice counts none');
+  assert.match(limitText(w.told[0], (s) => s), /^Switched .*, but no session was resumed\./);
+  w.end();
 });

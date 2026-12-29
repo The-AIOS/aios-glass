@@ -1075,8 +1075,8 @@ export function activate(context: vscode.ExtensionContext): void {
     let baseline: number | undefined;
     /* Count deliveries in what was appended since this send began — never the whole file. */
     const since = new TranscriptSince();
-    const count = (tx: string, needle: string): number | null => {
-      const appended = since.read(tx);
+    const count = (sid: string, needle: string): number | null => {
+      const appended = since.read(transcriptFor(sid), sid);   // looked up each time: a new session's transcript appears with its first prompt (#107)
       return appended === null ? null : countDeliveries(appended, text, needle, started);
     };
     /* A transcript we cannot read cannot verify anything, and re-typing on that is how one message
@@ -1167,15 +1167,15 @@ export function activate(context: vscode.ExtensionContext): void {
       /* aios-app#433: nothing is typed onto text that was not sent. Asked here, before a batch is taken, and again right before
          typing (sendToSession). The only end to the wait is the queue's own limit; after a first type, the verify budget. */
       if ((await gate(term)) === 'hold') { if (gaveUp()) return 'undeliverable'; await sleep(2000); continue; }
-      // Resolve the transcript and take a BASELINE count BEFORE delivering. Presence is
+      // Take a BASELINE count of the transcript BEFORE delivering (none yet counts as empty). Presence is
       // not evidence: on a sibling handoff or an adopted hold the marker is already in the
       // transcript from the earlier attempt, and one delivery can produce several
       // substring hits (assistants quote it back). Only a NEW user turn proves this
       // attempt landed. (Both measured by the AIOS App, 2026-07-25.)
       const pre = await find();
-      const tx = pre?.sessionId ? transcriptFor(pre.sessionId) : undefined;
-      if (!tx) {
-        log(`spawn-inbox: send → '${name}' — no transcript to verify against, refusing to claim delivery: UNVERIFIED`);
+      const sid = pre?.sessionId;
+      if (!sid) {
+        log(`spawn-inbox: send → '${name}' — its registry entry has no session id, so a delivery could not be verified: nothing typed`);
         return 'undeliverable';
       }
       if (!firstTypedAt) {
@@ -1221,7 +1221,7 @@ export function activate(context: vscode.ExtensionContext): void {
       /* `started`, not the per-attempt clock: a bound that moves with each retry would reset the
          count mid-flight, which is the same failure as a moving baseline. See countUserTurns-
          Containing for why an unbounded count made a slash-command send unverifiable. */
-      if (baseline === undefined) baseline = count(tx, needleFor) ?? 0;
+      if (baseline === undefined) baseline = count(sid, needleFor) ?? 0;
       const before = baseline;
       /* The cap must gate the SEND. A 'wait' verdict continues this loop, so enforcing the
          limit only in the after-a-miss decision left the message being re-typed every cycle
@@ -1254,7 +1254,7 @@ export function activate(context: vscode.ExtensionContext): void {
       typed = { text, at: Date.now() };
       const needle = safeNeedle(text);
       arrived = () => {
-        const late = count(tx, needle);
+        const late = count(sid, needle);
         if (late === null) return finishUnverifiable();
         if (!landedBeforeRetype(true, before, late)) return undefined;
         log(`spawn-inbox: send → '${name}' delivered + VERIFIED (it had arrived late; not typed again) ✓`);
@@ -1264,7 +1264,7 @@ export function activate(context: vscode.ExtensionContext): void {
       while (Date.now() < deadline) {
         await sleep(1500);
         if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }   // #288
-        const now = count(tx, needle);
+        const now = count(sid, needle);
         if (now === null) return finishUnverifiable();
         const verdict = verifyVerdict(before, now);
         if (verdict === 'duplicate') {

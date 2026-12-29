@@ -82,7 +82,7 @@ test('#288 wiring: checked at the top of every pass, before any hold, give-up or
 test('#288 wiring: after the typing, each verify tick asks the registry before the transcript', () => {
   const verify = send.slice(send.indexOf('const deadline = Date.now() + 20000;'));
   const reg = verify.indexOf('if (isRc) { const settled = settledByRegistry(await theOne()); if (settled) return settled; }');
-  assert.ok(reg > 0 && reg < verify.indexOf('const now = count(tx, needle);'), 'registry first, then the transcript');
+  assert.ok(reg > 0 && reg < verify.indexOf('const now = count(sid, needle);'), 'registry first, then the transcript');
 });
 
 test('#288 wiring: a settled send ends as done, never a dead letter, and only while its file is still ours', () => {

@@ -354,7 +354,11 @@
   "5-hour": "de 5 horas",
   "weekly": "semanal",
   "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Se cambió a la siguiente cuenta después de que una sesión llegó a su límite {kind}; se reanudaron {n} sesiones.",
+  "Switched to the next account after a session hit its {kind} limit; resumed 1 session.": "Se cambió a la siguiente cuenta después de que una sesión llegó a su límite {kind}; se reanudó 1 sesión.",
+  "Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.": "Se cambió a la siguiente cuenta después de que una sesión llegó a su límite {kind}, pero no se reanudó ninguna. Escribe «continue» en cada una que se detuvo.",
   "The account changed; resumed {n} sessions that had stopped on the usage limit.": "La cuenta cambió; se reanudaron {n} sesiones que se habían detenido en el límite de uso.",
+  "The account changed; resumed 1 session that had stopped on the usage limit.": "La cuenta cambió; se reanudó 1 sesión que se había detenido en el límite de uso.",
+  "The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.": "La cuenta cambió, pero no se reanudó ninguna sesión. Escribe «continue» en cada una que se detuvo en el límite de uso.",
   "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "Una sesión llegó a su límite {kind} (se restablece {resets}). No hay otra cuenta disponible, así que no se cambió nada.",
   "A session hit its {kind} limit. No other account is available, so nothing was switched.": "Una sesión llegó a su límite {kind}. No hay otra cuenta disponible, así que no se cambió nada.",
   "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "Una sesión llegó a su límite {kind} y no se pudo cambiar a la siguiente cuenta. Cámbiala a mano en Configuración: {action}."
