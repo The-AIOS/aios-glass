@@ -68,7 +68,11 @@
   "5-hour": "5-hour",
   "weekly": "weekly",
   "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.": "Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.",
+  "Switched to the next account after a session hit its {kind} limit; resumed 1 session.": "Switched to the next account after a session hit its {kind} limit; resumed 1 session.",
+  "Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.": "Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.",
   "The account changed; resumed {n} sessions that had stopped on the usage limit.": "The account changed; resumed {n} sessions that had stopped on the usage limit.",
+  "The account changed; resumed 1 session that had stopped on the usage limit.": "The account changed; resumed 1 session that had stopped on the usage limit.",
+  "The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.": "The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.",
   "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.": "A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.",
   "A session hit its {kind} limit. No other account is available, so nothing was switched.": "A session hit its {kind} limit. No other account is available, so nothing was switched.",
   "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.": "A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}."

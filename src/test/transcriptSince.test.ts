@@ -29,6 +29,15 @@ test('no transcript yet is "" (nothing to count), not "unreadable"', () => {
   assert.equal(new TranscriptSince().read(undefined), '');
 });
 
+test('a transcript that appears later is read from its first byte (#107)', () => {
+  for (const known of [true, false]) {   // the path is known before the file is there, or only the session's id is
+    const f = tx(), since = new TranscriptSince();
+    assert.equal(since.read(known ? f : undefined, 'the-session'), '');
+    fs.writeFileSync(f, '{"first":1}\n');
+    assert.equal(since.read(f, 'the-session'), '{"first":1}\n');
+  }
+});
+
 test('a transcript that cannot be read is null — "cannot verify" — never ""', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
   const f = tx();
   fs.writeFileSync(f, '{"a":1}\n');
@@ -52,7 +61,7 @@ test('the send path never reads the whole transcript, never re-types on "cannot 
   const send = sendPath();
   assert.doesNotMatch(send, /readFileSync\(tx/, 'sends count only what was appended');
   assert.doesNotMatch(send, /countDeliveries\(fs\./, 'no count site reads a file itself');
-  assert.match(send, /const now = count\(tx, needle\);\s*if \(now === null\) return finishUnverifiable\(\);/,
+  assert.match(send, /const now = count\(sid, needle\);\s*if \(now === null\) return finishUnverifiable\(\);/,
     'the verify poll exits on null without typing again');
   assert.match(send, /return 'unverified';/);
   const typeAt = send.indexOf('await sendToSession(name, text, decision.pid, gate)');

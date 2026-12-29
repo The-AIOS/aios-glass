@@ -23,16 +23,21 @@ export const LIMIT_SAYS = {
   fiveHour: '5-hour',
   weekly: 'weekly',
   switched: 'Switched to the next account after a session hit its {kind} limit; resumed {n} sessions.',
+  switched1: 'Switched to the next account after a session hit its {kind} limit; resumed 1 session.',
+  switched0: 'Switched to the next account after a session hit its {kind} limit, but no session was resumed. Type “continue” in each one that stopped.',
   changed: 'The account changed; resumed {n} sessions that had stopped on the usage limit.',
+  changed1: 'The account changed; resumed 1 session that had stopped on the usage limit.',
+  changed0: 'The account changed, but no session was resumed. Type “continue” in each one that stopped on the usage limit.',
   noAccount: 'A session hit its {kind} limit (resets {resets}). No other account is available, so nothing was switched.',
   noAccountNoReset: 'A session hit its {kind} limit. No other account is available, so nothing was switched.',
   switchFailed: 'A session hit its {kind} limit, and switching to the next account failed. Switch by hand in Config: {action}.',
 } as const;
 export type LimitNotice = { say: 'switched' | 'changed' | 'noAccount' | 'noAccountNoReset' | 'switchFailed'; kind: 'fiveHour' | 'weekly'; n?: number; resets?: string };
 
-/** The notice in the operator's language. */
+/** The notice in the operator's language. One session and none have words of their own, the App's (The-AIOS/aios-app#465). */
 export function limitText(n: LimitNotice, t: (s: string) => string): string {
-  return t(LIMIT_SAYS[n.say]).replace('{kind}', t(LIMIT_SAYS[n.kind])).replace('{n}', String(n.n ?? 0)).replace('{resets}', n.resets ?? '').replace('{action}', t('Swap account'));
+  const say = (n.say === 'switched' || n.say === 'changed') && (n.n ?? 0) < 2 ? (`${n.say}${n.n === 1 ? 1 : 0}` as const) : n.say;
+  return t(LIMIT_SAYS[say]).replace('{kind}', t(LIMIT_SAYS[n.kind])).replace('{n}', String(n.n ?? 0)).replace('{resets}', n.resets ?? '').replace('{action}', t('Swap account'));
 }
 
 /** One resume line to a session of this window, through the spawn inbox: written whole, then named .json. The bus delivers it
