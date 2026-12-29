@@ -41,3 +41,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+This program includes the fonts Inter and JetBrains Mono (media/fonts), under the
+SIL Open Font License, Version 1.1. The full text is beside them, in
+media/fonts/Inter-LICENSE.txt and media/fonts/JetBrainsMono-LICENSE.txt:
+
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
