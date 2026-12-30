@@ -554,8 +554,17 @@ export async function launchCommandInNewSession(command: string, arg?: string, l
   const base = (label || command.replace(/^\/(?:aios:)?/, ''))
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const name = base && /^[a-z0-9]/.test(base) ? base.slice(0, 28).replace(/-+$/, '') : '';
-  const nameArg = name ? `--name ${name} ` : '';
-  return runNew(`${claudeBin()} ${nameArg}${shellQuote(slash)}`, { name: name || 'AIOS', icon: 'play', color: 'terminal.ansiCyan' }, name || undefined);
+  if (untypable(slash, 'the command')) return false;
+  /* The argument can be any text of the note's line, so it takes runInSession's route (bus/launchCmd sessionLine): a text the
+     shell would split, or one over 240 characters as in launchSpawn, goes by file and arrives whole. */
+  let line: string;
+  try { line = sessionLine(claudeBin(), name || undefined, slash, typedShell(), process.platform, writeHandoffFile, 240); }
+  catch (e) {
+    void vscode.window.showErrorMessage(`AIOS Glass: could not write the command to a private file, so nothing was started: ${(e as Error).message}`);
+    log(`command: ABORTED — the command file was not written safely (${(e as Error).message}); typing it inline is not an option`);
+    return false;
+  }
+  return runNew(line, { name: name || 'AIOS', icon: 'play', color: 'terminal.ansiCyan' }, name || undefined);
 }
 
 /**
