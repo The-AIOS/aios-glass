@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { vaultRoot } from '../home/vault';
 import { launchSpawn, launchCommandInNewSession } from '../rituals/runner';
-import { parseAgentSection } from './agentParse';
+import { parseAgentSection, stampAgentLine } from '@the-aios/surface-core/agentTasks';
 import { todaysNote } from './todayNote';
 import { t } from '../i18n';
 
@@ -78,10 +78,7 @@ export async function goWithAgents(): Promise<void> {
     let cur = fs.readFileSync(note, 'utf8');
     for (const p of picks) {
       if (!launched.has(p)) continue;
-      const idx = cur.indexOf(p.s.raw);
-      if (idx >= 0 && !p.s.raw.includes('\u{1F680}')) {
-        cur = cur.slice(0, idx) + p.s.raw + ' \u{1F680}' + cur.slice(idx + p.s.raw.length);
-      }
+      cur = stampAgentLine(cur, p.s.raw) ?? cur;   // only the line inside the section, and never twice
     }
     fs.writeFileSync(note, cur);
   } catch { /* best effort — the count simply stays until the ledger marks it */ }
