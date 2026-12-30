@@ -37,15 +37,15 @@ test('Git Bash on Windows: a line cmd.exe would act on goes by file, never inlin
   }
 });
 
-test('PowerShell: a double quote or a trailing backslash goes by file', () => {
-  for (const text of ['Use the x skill. say "hi"', 'C:\\dir\\']) {
+test('PowerShell: a double quote, a percent sign or a trailing backslash goes by file', () => {
+  for (const text of ['Use the x skill. say "hi"', '100% sure', 'C:\\dir\\']) {
     const r = recorder();
     const line = sessionLine('claude', undefined, text, 'powershell', 'win32', r.write);
     assert.deepEqual(r.files, [['aios-session-task-run.md', text]], text);
     assert.match(line, /^claude --add-dir '\/run\/h1' 'Read \/run\/h1\/aios-session-task-run\.md and follow the instructions inside\.'$/);
   }
   const r = recorder();
-  assert.equal(sessionLine('claude', 'x', '100% & more', 'powershell', 'win32', r.write), before('claude', 'x', '100% & more', 'powershell'), 'PowerShell passes % and & to a native program whole');
+  assert.equal(sessionLine('claude', 'x', 'this & more', 'powershell', 'win32', r.write), before('claude', 'x', 'this & more', 'powershell'), 'PowerShell quotes a text with a space, so & reaches the program whole');
   assert.deepEqual(r.files, []);
 });
 
@@ -75,4 +75,23 @@ test('a file that cannot be written safely stops the line: nothing is returned t
   const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
   const body = /async function runInSession\(slash: string[\s\S]*?\n\}/.exec(runner)?.[0] ?? '';
   assert.match(body, /catch \(e\) \{[\s\S]*?nothing was started[\s\S]*?return;\n  \}\n  if \(await nameHeld\(line\)\) return;\n  target\.terminal\.sendText\(line\);/, 'a refusal returns before anything is typed');
+});
+
+test('a command with an argument from the note: by file when the shell would split it or it is long, else typed as before', () => {
+  const start = (text: string, shell: TypedShell, platform: NodeJS.Platform) => { const r = recorder(); return { line: sessionLine('claude', 'ingest', text, shell, platform, r.write, 240), files: r.files }; };
+  const byFile = `claude --add-dir '/run/h1' --name ingest 'Read /run/h1/aios-session-task-ingest.md and follow the instructions inside.'`;
+  for (const text of ['/aios:ingest a" --other "b', '/aios:ingest "my file.pdf"', '/aios:ingest C:\\my notes\\']) {
+    assert.deepEqual(start(text, 'powershell', 'win32'), { line: byFile, files: [['aios-session-task-ingest.md', text]] }, text);
+    assert.deepEqual(start(text, 'posix', 'darwin'), { line: before('claude', 'ingest', text, 'posix'), files: [] }, `macOS: ${text}`);
+  }
+  for (const [shell, platform] of [['posix', 'darwin'], ['powershell', 'win32']] as const) {
+    const url = '/aios:ingest https://example.com/a?b=1&c=2';
+    assert.deepEqual(start(url, shell, platform), { line: before('claude', 'ingest', url, shell), files: [] }, 'an address is typed as before');
+    assert.equal(start('/aios:ingest ' + 'x'.repeat(227), shell, platform).files.length, 0, '240 characters');
+    assert.deepEqual(start('/aios:ingest ' + 'x'.repeat(228), shell, platform).line, byFile, '241');
+  }
+  const runner = fs.readFileSync('src/rituals/runner.ts', 'utf8');
+  const body = /export async function launchCommandInNewSession\([\s\S]*?\n\}/.exec(runner)?.[0] ?? '';
+  assert.match(body, /line = sessionLine\(claudeBin\(\), name \|\| undefined, slash, typedShell\(\), process\.platform, writeHandoffFile, 240\);/);
+  assert.match(body, /catch \(e\) \{[\s\S]*?nothing was started[\s\S]*?return false;\n  \}\n  return runNew\(line, /, 'a file that could not be written: nothing is typed, and the line stays in the list');
 });
