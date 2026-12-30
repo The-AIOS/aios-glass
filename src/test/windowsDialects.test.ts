@@ -282,3 +282,31 @@ test('LIVE PowerShell (AIOS_PWSH, Windows): the Ask AIOS line reaches node.exe a
     t.diagnostic(`PowerShell ${version}: the ASCII-quoted prompt arrived changed through ${splitBy.join(' and ')}`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('LIVE PowerShell (AIOS_PWSH, Windows): what a program is given for a command with quotes in its argument', (t) => {
+  const pwsh = process.env.AIOS_PWSH;
+  if (!pwsh || process.platform !== 'win32') { t.skip('set AIOS_PWSH on Windows to run this'); return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glass-quoted-'));
+  try {
+    const js = echoProgram(dir);
+    const out = path.join(dir, 'args.json');
+    const shim = path.join(dir, 'claude.cmd');   // the shape npm installs: a batch file that calls node
+    fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "%~dp0echo.js" %*\r\n`);
+    const given = (line: string): string[] | null => {
+      const ps1 = path.join(dir, 'line.ps1');
+      fs.writeFileSync(ps1, '\ufeff' + line + '\r\n', 'utf8');   // a BOM: Windows PowerShell 5.1 reads a file without one as ANSI
+      fs.rmSync(out, { force: true });
+      try { execFileSync(pwsh, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1], { env: { ...process.env, AIOS_ARGS_OUT: out }, stdio: 'ignore', timeout: 60_000 }); } catch { /* judged by what arrived */ }
+      try { return JSON.parse(fs.readFileSync(out, 'utf8')) as string[]; } catch { return null; }
+    };
+    const ps = 'powershell' as const;
+    const version = execFileSync(pwsh, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()'], { encoding: 'utf8' }).trim();
+    const plain = '/aios:ingest don\'t stop, it’s 100% ready & $(late)';
+    for (const [bin, cmd] of [['node.exe', `& ${quoteFor(process.execPath, ps)} ${quoteFor(js, ps)}`], ['claude.cmd', `& ${quoteFor(shim, ps)}`]]) {
+      assert.deepEqual(given(`${cmd} --name ingest ${quoteFor(plain, ps)}`), ['--name', 'ingest', plain], `PowerShell ${version}, ${bin}: a line without quotes`);
+      for (const text of ['/aios:ingest a" --other "b', '/aios:ingest "my file.pdf"', '/aios:ingest C:\\my notes\\']) {
+        t.diagnostic(`PowerShell ${version}, ${bin}: ${JSON.stringify(text)} arrived as ${JSON.stringify(given(`${cmd} --name ingest ${quoteFor(text, ps)}`)?.slice(2) ?? null)}`);
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
