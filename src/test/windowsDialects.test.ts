@@ -40,8 +40,8 @@ test('a Windows terminal whose shell is Git Bash speaks POSIX; PowerShell and an
 });
 
 test('PowerShell would split a word holding a double quote, or ending in a backslash; POSIX never, except Git Bash into a .cmd on Windows', () => {
-  for (const s of ['say "hi"', '"', 'C:\\run dir\\']) assert.equal(splitsAsNativeArg(s, 'powershell'), true, s);
-  for (const s of ['don\'t', 'don’t', '“quoted”', 'C:\\run dir\\file.md', '']) assert.equal(splitsAsNativeArg(s, 'powershell'), false, s);
+  for (const s of ['say "hi"', '"', 'C:\\run dir\\', '100% ready', '%OS%', 'https://example.com/a?b=1&c=2', 'a|b', 'a^b']) assert.equal(splitsAsNativeArg(s, 'powershell'), true, s);
+  for (const s of ['don\'t', 'don’t', '“quoted”', 'C:\\run dir\\file.md', 'a & b | c', '']) assert.equal(splitsAsNativeArg(s, 'powershell'), false, s);
   for (const s of ['say "hi"', 'C:\\run dir\\']) assert.equal(splitsAsNativeArg(s, 'posix'), false, s);
   /* Git Bash on Windows (from the review): when `claude` is npm's claude.cmd, cmd.exe reads the line MSYS builds, where
      `\"` is not an escape and `%VAR%` expands, so a word holding any cmd metacharacter goes by file. */
@@ -155,7 +155,7 @@ function echoProgram(dir: string): string {
   return js;
 }
 const PROMPT = (intent: string) => `Find the right AIOS action for this intent and run it: \u201c${intent}\u201d. Then execute it.`;
-const INTENT = 'don\'t stop, it’s $(late) & 100% ready';
+const INTENT = 'don\'t stop, it’s $(late) & ready';
 
 test('LIVE bash (Git Bash in the Windows lane): the POSIX line arrives as written; PowerShell quoting loses the apostrophe', (t) => {
   const bash = process.platform === 'win32' ? GIT_BASH : '/bin/bash';
@@ -302,12 +302,12 @@ test('LIVE PowerShell (AIOS_PWSH, Windows): a command with quotes in its argumen
     const run = path.join(dir, 'run dir'); fs.mkdirSync(run);
     const ps = 'powershell' as const;
     const version = execFileSync(pwsh, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()'], { encoding: 'utf8' }).trim();
-    const plain = '/aios:ingest don\'t stop, it’s 100% ready & $(late)';
+    const plain = '/aios:ingest don\'t stop, it’s ready & $(late)';
     for (const [bin, cmd] of [['node.exe', `& ${quoteFor(process.execPath, ps)} ${quoteFor(js, ps)}`], ['claude.cmd', `& ${quoteFor(shim, ps)}`]]) {
       const at = `PowerShell ${version}, ${bin}`;
       const line = (text: string) => sessionLine(cmd, 'ingest', text, ps, 'win32', (n, x) => { const f = path.join(run, n); fs.writeFileSync(f, x); return f; }, 240);
       assert.deepEqual(given(line(plain)), ['--name', 'ingest', plain], `${at}: a line without quotes is typed as before`);
-      const texts = ['/aios:ingest a" --other "b', '/aios:ingest "my file.pdf"', '/aios:ingest C:\\my notes\\'];
+      const texts = ['/aios:ingest a" --other "b', '/aios:ingest "my file.pdf"', '/aios:ingest C:\\my notes\\', '/aios:ingest %OS% x', 'https://example.com/a?b=1&c=2'];
       let changed = 0;
       for (const text of texts) {
         const file = path.join(run, 'aios-session-task-ingest.md');

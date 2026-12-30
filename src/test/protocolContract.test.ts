@@ -178,7 +178,7 @@ test('PROTOCOL: handed-over files get their own folder by byte-identical code in
 /* The dialect and quoting of every line typed into a terminal (aios-glass#58). The App quotes its
    bus lines through the same file (aios-app#254, pinned there with the same sha), so both surfaces
    type the same thing into PowerShell. An edit on one side alone goes red on both. */
-const SPAWN_SHELL_SHA = 'c97251f198f76edd';   // aios-glass#62: typedShellFor reads the terminal's shell (WSL is not Git Bash); splitsAsNativeArg, for Git Bash into claude.cmd too
+const SPAWN_SHELL_SHA = '3515ed5211498740';   // a percent sign, and an address without a space, go by file in PowerShell too; aios-glass#62: typedShellFor reads the terminal's shell (WSL is not Git Bash); splitsAsNativeArg, for Git Bash into claude.cmd too
 test('PROTOCOL: lines typed into a terminal are quoted by byte-identical code in both surfaces', () => {
   const src = fs.readFileSync('src/core/spawnShell.ts', 'utf8');
   assert.equal(crypto.createHash('sha256').update(src).digest('hex').slice(0, 16), SPAWN_SHELL_SHA,

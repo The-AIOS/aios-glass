@@ -37,15 +37,15 @@ test('Git Bash on Windows: a line cmd.exe would act on goes by file, never inlin
   }
 });
 
-test('PowerShell: a double quote or a trailing backslash goes by file', () => {
-  for (const text of ['Use the x skill. say "hi"', 'C:\\dir\\']) {
+test('PowerShell: a double quote, a percent sign or a trailing backslash goes by file', () => {
+  for (const text of ['Use the x skill. say "hi"', '100% sure', 'C:\\dir\\']) {
     const r = recorder();
     const line = sessionLine('claude', undefined, text, 'powershell', 'win32', r.write);
     assert.deepEqual(r.files, [['aios-session-task-run.md', text]], text);
     assert.match(line, /^claude --add-dir '\/run\/h1' 'Read \/run\/h1\/aios-session-task-run\.md and follow the instructions inside\.'$/);
   }
   const r = recorder();
-  assert.equal(sessionLine('claude', 'x', '100% & more', 'powershell', 'win32', r.write), before('claude', 'x', '100% & more', 'powershell'), 'PowerShell passes % and & to a native program whole');
+  assert.equal(sessionLine('claude', 'x', 'this & more', 'powershell', 'win32', r.write), before('claude', 'x', 'this & more', 'powershell'), 'PowerShell quotes a text with a space, so & reaches the program whole');
   assert.deepEqual(r.files, []);
 });
 
