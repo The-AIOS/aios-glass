@@ -88,14 +88,14 @@ const SESSION_NAME = /^[a-z0-9][a-z0-9-]*$/;
  * that starts with `-` goes by file too, as a resume's prompt does (taskTransport above); the pointer never starts with
  * one. Anything else, every fixed slash command among it, is typed as before. `write` writes the private run file and
  * returns its path (bus/handoffDir writeHandoffFile); it throws when the file cannot be written safely, and nothing is
- * typed then.
+ * typed then. `maxInline`: a longer text goes by file too, for a caller whose text can be of any length.
  */
 export function sessionLine(bin: string, name: string | undefined, text: string, shell: TypedShell,
-  platform: NodeJS.Platform, write: (fileName: string, content: string) => string): string {
+  platform: NodeJS.Platform, write: (fileName: string, content: string) => string, maxInline = Infinity): string {
   const n = name && SESSION_NAME.test(name) ? name : '';
   let inline = text;
   let taskFile: string | undefined;
-  if (text.startsWith('-') || splitsAsNativeArg(text, shell, platform)) {
+  if (text.startsWith('-') || text.length > maxInline || splitsAsNativeArg(text, shell, platform)) {
     taskFile = write(`aios-session-task-${n || 'run'}.md`, text);
     inline = `Read ${taskFile} and follow the instructions inside.`;
   }
