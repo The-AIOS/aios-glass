@@ -8,11 +8,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.7.2]
 
-> **Go with agents reads today's list the same way as the AIOS App, and a new session gets its first message.** Alongside the AIOS App 0.23.0 and framework v0.8.28. Open VSX updates Glass for you.
+> **Go with agents reads today's list the same way as the AIOS App, and a new session gets its first message.** Alongside the AIOS App 0.23.0 and framework v0.8.29. Open VSX updates Glass for you.
 
 ### Changed
 - **The Home and Files panels bring their own fonts** (#113). They look the same with no connection, and they ask no other computer for a font.
-- **When the account changes after sessions stopped on the usage limit, the notice also reads right for one session, or none** (The-AIOS/aios-app#465). If none could be told to continue, it says so, and what to type.
+- **After an account change, the notice about sessions that stopped on the usage limit counts right** (The-AIOS/aios-app#465). One session reads as one. If none could be resumed, it says so, and what to type.
 - Glass no longer sets `CLAUDE_CODE_FORCE_SESSION_PERSIST` in its terminals (#74). Claude Code doesn't read it, so nothing changes for you.
 
 ### Fixed
@@ -23,6 +23,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - A task you finished in another section is off the list. One you rescheduled (a strike with new text beside it) stays on it.
   - A line has to say `agent:` before the name, as `/aios:today` writes it. `→ [[deck-builder]]` alone is no longer in the list.
 - **A message to a session that has never had a prompt is typed there and confirmed** (#107). Before, it came back as undelivered.
+- **On Windows, a line with quotes in it arrives whole.**
 
 ## [0.7.1] — 2026-12-28
 
